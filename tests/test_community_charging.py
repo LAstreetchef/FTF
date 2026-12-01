@@ -339,3 +339,36 @@ def test_about_section_explains_the_drive(client):
     body = client.get("/c/about-check").data.decode()
     assert "New Year&#39;s Day on Skid Row." in body
     assert "<p>First paragraph.</p><p>Second paragraph.</p>" in body
+
+
+def test_autofilled_trap_field_does_not_drop_a_real_card(client):
+    with app.test_request_context():
+        _drive(slug="autofill-check", goal=4000)
+    customer = MagicMock(id="cus_autofill")
+    setup = MagicMock(id="seti_autofill", status="succeeded")
+    with patch("payments.stripe.Customer.create", return_value=customer), \
+         patch("payments.stripe.SetupIntent.create", return_value=setup) as saved:
+        # Chrome autofill put a website in the hidden field; Stripe.js still made a card.
+        ok = client.post("/c/autofill-check/pledge", data={
+            "supporter_name": "Mel Example",
+            "supporter_email": "mel@autofill-check.example",
+            "quantity": "1",
+            "stripe_payment_method": "pm_card_visa",
+            "company_website": "https://example.com",
+        })
+        assert ok.status_code == 302
+        assert "thanks=" in ok.headers["Location"]
+        assert saved.called
+        # A bot with no Stripe card is still dropped.
+        bot = client.post("/c/autofill-check/pledge", data={
+            "supporter_name": "Bot",
+            "supporter_email": "bot@autofill-check.example",
+            "quantity": "1",
+            "gt_hp": "spam",
+        })
+        assert bot.status_code == 302
+        assert "thanks=" not in bot.headers["Location"]
+    with app.app_context():
+        assert Pledge.query.filter_by(email="mel@autofill-check.example").count() == 1
+        assert Pledge.query.filter_by(email="bot@autofill-check.example").count() == 0
+    assert b'name="company_website"' not in client.get("/c/autofill-check").data

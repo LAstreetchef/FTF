@@ -337,7 +337,7 @@
                 <p class="gt-price">{{ combo_label }}</p>
                 <button class="gt-button" type="button" data-open-menu>See the menu</button>
                 {% if errors %}<div class="gt-errors" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
-                <p class="gt-honeypot"><label>Website <input type="text" name="company_website" tabindex="-1" autocomplete="off"></label></p>
+                <p class="gt-honeypot"><input type="text" name="gt_hp" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" value=""></p>
                 <div class="gt-field">
                     <label for="organizer_name">Name</label>
                     <input id="organizer_name" name="organizer_name" type="text" autocomplete="name" value="{{ form.get('organizer_name', page.contact_name or '') }}" required>
@@ -379,7 +379,7 @@
             <h2>{% if office.community %}Buy meals{% else %}Get my combo{% endif %}</h2>
             <p class="gt-recap">{{ office.when }}{% if office.city %} · {{ office.city }}{% endif %}</p>
             <p class="gt-recap">${{ "{:,.0f}".format(office.raised) }} of ${{ "{:,}".format(office.goal) }} · {{ office.percent_label }} · {{ office.meals }} of {{ office.needed }} {% if office.community %}meals funded{% else %}combos{% endif %}</p>
-            <p class="gt-honeypot"><label>Website <input type="text" name="company_website" tabindex="-1" autocomplete="off"></label></p>
+            <p class="gt-honeypot"><input type="text" name="gt_hp" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" value=""></p>
             {% if errors and open_pledge %}<div class="gt-errors" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
             <div class="gt-qty">
                 <button type="button" data-qty="-1" aria-label="Fewer combos">−</button>

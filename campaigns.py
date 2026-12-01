@@ -400,6 +400,20 @@ EXAMPLE_SLUGS = E2E_SLUGS | {
 }
 
 
+def _honeypot_tripped(card_ok=False):
+    """Bot trap. A real Stripe card (pm_...) means a person, so it wins over a
+    field that browser autofill may have filled. Every hit is logged."""
+    value = (request.form.get("gt_hp") or request.form.get("company_website") or "").strip()
+    if not value:
+        return False
+    card = (request.form.get("stripe_payment_method") or "").strip()
+    if card_ok and card.startswith("pm_"):
+        logging.warning("Honeypot filled on %s but a card came with it; treating as a person", request.path)
+        return False
+    logging.warning("Honeypot tripped on %s from %s", request.path, _client_ip())
+    return True
+
+
 def _payments_locked(page):
     """True when a fictional page would otherwise charge a real card."""
     return page.slug in EXAMPLE_SLUGS and stripe_is_live()
@@ -1937,7 +1951,7 @@ def campaign_start(slug):
     page = CampaignPage.query.filter_by(slug=slug).first()
     if not page:
         abort(404)
-    if (request.form.get("company_website") or "").strip():
+    if _honeypot_tripped():
         return redirect(url_for("campaign_page", slug=slug))
     form = {
         "organizer_name": (request.form.get("organizer_name") or "").strip(),
@@ -2016,7 +2030,7 @@ def campaign_pledge(slug):
     page = CampaignPage.query.filter_by(slug=slug).first()
     if not page or not page.event:
         abort(404)
-    if (request.form.get("company_website") or "").strip():
+    if _honeypot_tripped(card_ok=True):
         return redirect(url_for("campaign_page", slug=slug))
     if _payments_locked(page):
         return _render_campaign(page, errors=["This is an example page. It does not take payments."], open_sheet=True), 400
@@ -2416,7 +2430,7 @@ def campaign_quote(slug):
     page = CampaignPage.query.filter_by(slug=slug).first()
     if not page:
         abort(404)
-    if (request.form.get("company_website") or "").strip():
+    if _honeypot_tripped():
         return redirect(url_for("campaign_page", slug=slug, requested=1))
 
     form = {
