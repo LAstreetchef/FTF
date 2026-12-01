@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: starter
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn --bind 0.0.0.0:$PORT main:app
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --timeout 120 --workers 2 main:app
     healthCheckPath: /health
     envVars:
       - key: APP_ENV
@@ -35,6 +35,12 @@ services:
         sync: false
       - key: CAMPAIGN_SWEEP_TOKEN
         sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: CAMPAIGN_MAX_MEALS
+        value: "20"
+      - key: CAMPAIGN_CHARGE_BATCH
+        value: "15"
       - key: GREEN_TRUCK_MINIMUM
         value: "1750"
       - key: COMBO_PRICE
@@ -62,6 +68,18 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: OPENAI_API_KEY
+        sync: false
+
+  - type: cron
+    name: food-truck-fundraiser-sweep
+    runtime: python
+    schedule: "*/5 * * * *"
+    buildCommand: "true"
+    startCommand: 'curl -fsS -X POST -H "X-Sweep-Token: $CAMPAIGN_SWEEP_TOKEN" "$PUBLIC_BASE_URL/campaigns/sweep"'
+    envVars:
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: CAMPAIGN_SWEEP_TOKEN
         sync: false
 
 databases:

@@ -65,8 +65,16 @@ def save_card(email, name, payment_method, return_url, metadata=None):
     return customer.id, setup.id, setup.status
 
 
-def charge_off_session(customer_id, payment_method, amount_cents, description, metadata=None, receipt_email=None):
-    """Charge a previously saved card. Returns the PaymentIntent."""
+def charge_off_session(customer_id, payment_method, amount_cents, description, metadata=None,
+                       receipt_email=None, idempotency_key=None):
+    """Charge a previously saved card. Returns the PaymentIntent.
+
+    Always pass idempotency_key. A retry with the same key returns the
+    first PaymentIntent instead of charging the card a second time.
+    """
+    kwargs = {}
+    if idempotency_key:
+        kwargs["idempotency_key"] = idempotency_key
     return stripe.PaymentIntent.create(
         amount=int(amount_cents),
         currency="usd",
@@ -79,4 +87,25 @@ def charge_off_session(customer_id, payment_method, amount_cents, description, m
         metadata=metadata or {},
         payment_method_types=["card"],
         automatic_payment_methods={"enabled": False},
+        **kwargs,
     )
+
+
+def forget_card(customer_id, payment_method):
+    """Detach a saved card after a campaign misses its goal. Never raises."""
+    import logging
+    if payment_method and str(payment_method).startswith("pm_"):
+        try:
+            stripe.PaymentMethod.detach(payment_method)
+        except Exception as exc:
+            logging.warning("Could not detach %s: %s", payment_method, exc)
+    if customer_id and str(customer_id).startswith("cus_"):
+        try:
+            stripe.Customer.delete(customer_id)
+        except Exception as exc:
+            logging.warning("Could not delete customer %s: %s", customer_id, exc)
+
+
+def stripe_is_live():
+    key = stripe.api_key or ""
+    return key.startswith(("sk_live_", "rk_live_"))

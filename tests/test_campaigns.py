@@ -11,6 +11,11 @@ def _login_admin(client):
         "password": "admin-password-123",
     })
     assert response.status_code == 200
+    with client.session_transaction() as sess:
+        sess["campaign_csrf"] = CSRF
+
+
+CSRF = "test-csrf-token"
 
 
 def _import_sample(client):
@@ -22,7 +27,7 @@ def _import_sample(client):
     )
     return client.post(
         "/admin/campaigns/import",
-        data={"csv_file": (io.BytesIO(csv_body.encode()), "prospects.csv")},
+        data={"csv_file": (io.BytesIO(csv_body.encode()), "prospects.csv"), "csrf_token": CSRF},
         content_type="multipart/form-data",
         follow_redirects=True,
     )
@@ -225,7 +230,7 @@ def test_community_meal_drive(client):
     )
     imported = client.post(
         "/admin/campaigns/import",
-        data={"csv_file": (io.BytesIO(csv_body.encode()), "meals.csv")},
+        data={"csv_file": (io.BytesIO(csv_body.encode()), "meals.csv"), "csrf_token": CSRF},
         content_type="multipart/form-data",
         follow_redirects=True,
     )
@@ -297,7 +302,7 @@ def test_long_community_charges_when_the_goal_is_met_and_not_before(client):
     )
     assert client.post(
         "/admin/campaigns/import",
-        data={"csv_file": (io.BytesIO(csv_body.encode()), "long.csv")},
+        data={"csv_file": (io.BytesIO(csv_body.encode()), "long.csv"), "csrf_token": CSRF},
         content_type="multipart/form-data",
         follow_redirects=True,
     ).status_code == 200
@@ -343,7 +348,9 @@ def test_long_community_charges_when_the_goal_is_met_and_not_before(client):
 
     with patch("payments.stripe.Customer.create", return_value=customer), \
          patch("payments.stripe.SetupIntent.create", return_value=setup), \
-         patch("payments.stripe.PaymentIntent.create") as missed_charge:
+         patch("payments.stripe.PaymentIntent.create") as missed_charge, \
+         patch("payments.stripe.PaymentMethod.detach") as detach, \
+         patch("payments.stripe.Customer.delete"):
         assert client.post("/c/long-miss/pledge", data={
             "supporter_name": "Sam Example",
             "supporter_email": "sam@long-miss.example",
@@ -357,6 +364,7 @@ def test_long_community_charges_when_the_goal_is_met_and_not_before(client):
         missed = client.get("/c/long-miss")
         assert b"No one was charged" in missed.data or b"not reach" in missed.data or missed.status_code == 200
         assert missed_charge.called is False
+        assert detach.called
     with app.app_context():
         record = CampaignPage.query.filter_by(slug="long-miss").one()
         event = Event.query.get(record.event_id)

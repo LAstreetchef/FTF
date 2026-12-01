@@ -369,7 +369,7 @@ class Event(db.Model):
         from sqlalchemy import func
         total = db.session.query(func.sum(Pledge.amount)).filter(
             Pledge.event_id == self.id,
-            Pledge.status.in_(['pending', 'charged'])
+            Pledge.status.in_(['pending', 'charging', 'payment_due', 'charged'])
         ).scalar() or 0
         self.current_pledges = total
         db.session.commit()

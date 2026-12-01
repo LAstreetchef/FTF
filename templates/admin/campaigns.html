@@ -21,6 +21,7 @@
                     <p class="small">Dates look like <code>2026-12-04|2026-12-09|2026-12-11</code>. Use fake rows in this public repo. Put real prospects only in the live database.</p>
                     <p class="small">A meal drive uses <code>campaign_type</code> <code>community</code>, plus optional <code>title</code>, <code>neighborhood</code>, <code>partner_name</code>, <code>serve_date</code>, <code>deadline</code>, <code>match_line</code>, and <code>goal_amount</code>. Leave <code>serve_date</code> blank and the page says the date is set once funded.</p>
                     <form method="post" action="{{ url_for('admin_campaign_import') }}" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-center">
+                        <input type="hidden" name="csrf_token" value="{{ campaign_csrf() }}">
                         <input class="form-control" type="file" name="csv_file" accept=".csv,text/csv" required>
                         <button class="btn btn-dark" type="submit">Create pages</button>
                         <a href="{{ url_for('admin_campaign_sample_csv') }}">Sample CSV</a>
@@ -35,6 +36,7 @@
                     <p>{{ photos_filled }} of {{ photos_total }} frames have a Green Truck photograph in the repo. Empty frames stay labeled placeholders until a file is added.</p>
                     <p class="small text-secondary">Drop files in <code>static/images/green-truck/</code> and set <code>file</code> in <code>manifest.json</code>, or upload here. Uploads stay on the server and are not committed.</p>
                     <form method="post" action="{{ url_for('admin_campaign_photo_upload') }}" enctype="multipart/form-data" class="d-grid gap-2">
+                        <input type="hidden" name="csrf_token" value="{{ campaign_csrf() }}">
                         <select class="form-select" name="slot" required>
                             {% for slot in photo_slots %}
                             <option value="{{ slot.id }}">{{ slot.file }}{% if slot.placeholder %} — missing{% else %} — ready{% endif %}</option>

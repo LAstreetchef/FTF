@@ -8,7 +8,7 @@
     <link rel="canonical" href="{{ url_for('campaign_page', slug=page.slug, _external=True) }}">
     <meta property="og:url" content="{{ url_for('campaign_page', slug=page.slug, _external=True) }}">
     <meta property="og:title" content="Green Truck X {{ page.company_name }}">
-    <meta property="og:description" content="{{ office.host_line }} {{ office.percent_label }}. {{ office.meals }} of {{ office.needed }} combos. {{ combo_label }}.">
+    <meta property="og:description" content="{{ office.host_line }} {{ office.percent_label }}. {{ office.meals }} of {{ office.needed }} {{ office.unit }}.{% if not office.community %} {{ combo_label }}.{% endif %}">
     <meta property="og:image" content="{{ url_for('campaign_card', slug=page.slug, _external=True) }}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="robots" content="noindex">
@@ -91,7 +91,7 @@
             <div class="gt-overlay gt-overlay-menu">
                 <p class="gt-kicker">{{ page.company_name }} · classic menu</p>
                 <h2>The menu.</h2>
-                <p class="gt-price">{{ combo_label }}</p>
+                {% if not office.community %}<p class="gt-price">{{ combo_label }}</p>{% endif %}
                 <button class="gt-button" type="button" data-open-menu>See the menu</button>
                 <ul class="gt-menu">
                     {% for item in classic_menu %}
@@ -188,12 +188,12 @@
                     <p class="gt-kicker">Share to fill it faster</p>
                     <h2>You’re in.</h2>
                     {% if office.community %}
-                    <p>{{ thanks.quantity }} meal{{ '' if thanks.quantity == 1 else 's' }} for families.</p>
+                    <p>{{ thanks.quantity }} meal{{ '' if thanks.quantity == 1 else 's' }} for {{ office.city or 'Los Angeles' }}.</p>
                     {% else %}
                     <p>{{ thanks.quantity }} combo{{ '' if thanks.quantity == 1 else 's' }}{% if thanks.gift %} for {{ thanks.recipient }}{% endif %}.</p>
                     {% if thanks.ticket %}<p>Ticket {{ thanks.ticket }}</p>{% endif %}
                     {% endif %}
-                    <p>You brought in {{ thanks.brought }} combos.</p>
+                    <p>You brought in {{ thanks.brought }} {{ office.unit }}.</p>
                     <button class="gt-button" type="button" data-open-share data-share-personal data-share-url="{{ thanks.url }}" data-share-text="{{ thanks.text }}" data-share-mail="{{ thanks.mailto }}" data-share-sms="{{ thanks.sms }}">Share</button>
                     <div id="thanks-qr" hidden>{{ thanks.qr }}</div>
                 </div>
@@ -263,7 +263,9 @@
                     <button class="gt-button gt-button-primary" type="submit">Book this day</button>
                 </form>
                 {% else %}
-                {% if office.community %}
+                {% if office.payments_locked %}
+                <p class="gt-note">This is an example page. It does not take payments.</p>
+                {% elif office.community %}
                 <button class="gt-button gt-button-primary gt-cta" type="button" data-open-pledge>Gift a meal — ${{ office.meal_price }}</button>
                 <p class="gt-note">Only charged if we reach {{ office.needed }} meals{% if office.deadline_label %} by {{ office.deadline_label }}{% endif %}.</p>
                 {% else %}
@@ -341,7 +343,7 @@
             {% if errors and open_pledge %}<div class="gt-errors" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
             <div class="gt-qty">
                 <button type="button" data-qty="-1" aria-label="Fewer combos">−</button>
-                <input id="combo-qty" name="quantity" type="number" min="1" max="200" value="{{ form.get('quantity', '1') }}" inputmode="numeric">
+                <input id="combo-qty" name="quantity" type="number" min="1" max="{{ office.max_quantity }}" value="{{ form.get('quantity', '1') }}" inputmode="numeric">
                 <button type="button" data-qty="1" aria-label="More combos">+</button>
                 <strong id="combo-total" data-unit-cents="{{ unit_cents }}" data-fee-rate="{{ fee_rate }}">${{ "%.2f"|format(unit_cents / 100) }}</strong>
             </div>
@@ -405,7 +407,8 @@
             <div id="card-element" class="gt-card"></div>
             <input type="hidden" name="stripe_payment_method" id="stripe-method">
             {% endif %}
-            <button class="gt-button gt-button-primary" id="pledge-submit" type="submit">{% if office.community %}Gift 1 meal · {{ office.charge_note }}{% else %}Pledge{% endif %}</button>
+            <button class="gt-button gt-button-primary" id="pledge-submit" type="submit">{% if office.community %}Gift 1 meal{% else %}Pledge{% endif %}</button>
+            {% if office.community %}<p class="gt-note">{{ office.charge_note|capitalize }}.</p>{% endif %}
         </form>
     </dialog>
     {% endif %}
@@ -429,7 +432,7 @@
     <dialog class="gt-menu-board" id="menu-board">
         <button class="gt-sheet-close" type="button" data-close-menu>Close</button>
         {{ frame('brand-classic-menu-board-01.jpg', '100vw') }}
-        <p>{{ combo_label }}</p>
+        {% if not office.community %}<p>{{ combo_label }}</p>{% endif %}
     </dialog>
 
     {% if stripe_key %}<script src="https://js.stripe.com/v3/"></script>{% endif %}
@@ -506,7 +509,7 @@
             if (!input || !total) return;
             var unit = parseInt(total.getAttribute("data-unit-cents"), 10) || 0;
             var rate = parseFloat(total.getAttribute("data-fee-rate")) || 0;
-            next = Math.max(1, Math.min(200, next));
+            next = Math.max(1, Math.min(parseInt(input.getAttribute("max"), 10) || 200, next));
             input.value = String(next);
             var subtotal = unit * next;
             var fee = Math.round(subtotal * rate);
@@ -524,8 +527,7 @@
             if (submit) {
                 var pledgeForm = document.getElementById("pledge-form");
                 if (pledgeForm && pledgeForm.getAttribute("data-community") === "1") {
-                    var note = pledgeForm.getAttribute("data-charge-note") || "only charged if funded";
-                    submit.textContent = "Gift " + next + (next === 1 ? " meal" : " meals") + " · " + note;
+                    submit.textContent = "Gift " + next + (next === 1 ? " meal" : " meals") + " · " + money(all);
                 } else {
                     submit.textContent = "Pledge " + money(all) + " · only charged if goal met";
                 }

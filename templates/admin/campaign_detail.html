@@ -23,6 +23,7 @@
     <h2 class="h4 mt-5">Available dates</h2>
     <p class="small text-secondary">One ISO date per line. Leave this blank to use every {{ office.weekday_label or "weekday" }} from December 1 through 19, 2026.</p>
     <form method="post" action="{{ url_for('admin_campaign_dates', campaign_id=page.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ campaign_csrf() }}">
         <textarea class="form-control mb-2" name="available_dates" rows="5">{% for iso in date_choices %}{{ iso }}
 {% endfor %}</textarea>
         <button class="btn btn-dark" type="submit">Save dates</button>
