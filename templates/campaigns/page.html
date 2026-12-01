@@ -103,6 +103,7 @@
                     {% for step in office.about.steps %}<li>{{ step }}</li>{% endfor %}
                 </ol>
                 <p class="gt-note">{{ office.disclosure }}</p>
+                <button class="gt-button" type="button" data-open-menu>See the menu</button>
                 {% if not office.payments_locked %}<button class="gt-button gt-button-primary" type="button" data-open-office>Buy meals</button>{% endif %}
             </div>
         </section>
@@ -239,6 +240,7 @@
                         <ol class="gt-steps">
                             {% for step in office.about.steps %}<li>{{ step }}</li>{% endfor %}
                         </ol>
+                        <button class="gt-button" type="button" data-open-menu>See the menu</button>
                     </details>
                     {% endif %}
                     {% if office.disclosure %}<p>{{ office.disclosure }}</p>{% endif %}

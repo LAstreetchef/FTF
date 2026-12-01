@@ -324,6 +324,8 @@ def test_about_section_explains_the_drive(client):
     assert "saved, not charged" in body
     assert "nobody is charged and saved cards are removed" in body
     assert "not tax-deductible" in body
+    assert "Each person picks their meal from the Green Truck menu" in body
+    assert "picks what they want from the menu" in body
 
     client.post("/admin/login", data={"username": "admin@example.com", "password": "admin-password-123"})
     with client.session_transaction() as sess:

@@ -1271,7 +1271,8 @@ def _community_about(page, needed):
         on = f", on {when}" if served else ""
         paragraphs = [
             f"Green Truck is cooking {needed} meals and handing them out in {place}{on}. "
-            "Anyone can buy a meal for someone who needs one."
+            "Anyone can buy a meal for someone who needs one. "
+            "At the truck, each person picks their own meal from the Green Truck menu."
         ]
         if bonus:
             paragraphs.append(
@@ -1282,14 +1283,15 @@ def _community_about(page, needed):
     if bonus:
         meals_fact += f", plus {bonus} from Green Truck if funded"
     facts = [("Meals", meals_fact)]
+    facts.append(("Menu", "Each person picks their meal from the Green Truck menu"))
     facts.append(("Served", f"{when} · {place}" if served else f"{place} · date set once funded"))
     if deadline:
         facts.append(("Goal deadline", f"{deadline}, 11:59 pm Pacific"))
     facts.append(("Cost", f"{_money(price)} a meal + {rate_label}% service fee = ${per_meal:.2f}"))
     by = f" by {deadline}" if deadline else ""
     serve_step = (
-        f"Green Truck cooks the meals and hands them out in {place}, on {when}."
-        if served else f"Green Truck cooks the meals and hands them out in {place} on a date posted here."
+        f"On {when}, Green Truck serves the meals in {place}. Each person picks what they want from the menu."
+        if served else f"Green Truck serves the meals in {place} on a date posted here. Each person picks what they want from the menu."
     )
     steps = [
         "Pick how many meals to buy.",
