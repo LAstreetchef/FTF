@@ -209,10 +209,56 @@ else:
     logging.info("Email configured via SMTP %s", app.config["MAIL_SERVER"])
 
 
+def _is_live_secret(value):
+    """Standard live secret (sk_live_) or a restricted live key (rk_live_)."""
+    return value.startswith("sk_live_") or value.startswith("rk_live_")
+
+
+def _safe_stripe_error(exc):
+    text = re.sub(r"\b(?:rk|sk|pk)_(?:live|test)_[A-Za-z0-9]+", "[redacted]", str(exc))
+    return " ".join(text.split())[:300]
+
+
+def _permission_denied(exc):
+    code = str(getattr(exc, "code", "") or "")
+    text = str(exc).lower()
+    return (
+        code in {"more_permissions_required", "secret_key_required"}
+        or "permission" in text
+        or type(exc).__name__ == "PermissionError"
+    )
+
+
+def _probe_stripe_permissions():
+    """Read-only checks. Does not create customers, intents, or charges."""
+    probes = (
+        ("Customers read", lambda: stripe.Customer.list(limit=1)),
+        ("PaymentIntents read", lambda: stripe.PaymentIntent.list(limit=1)),
+        ("SetupIntents read", lambda: stripe.SetupIntent.list(limit=1)),
+        ("Prices read", lambda: stripe.Price.list(limit=1)),
+        ("PaymentMethods read", lambda: stripe.PaymentMethod.list(limit=1, customer="cus_permission_check")),
+    )
+    for name, call in probes:
+        try:
+            call()
+            logging.info("Stripe permission check: %s: pass", name)
+        except Exception as exc:
+            if name == "PaymentMethods read" and not _permission_denied(exc):
+                logging.info("Stripe permission check: %s: pass", name)
+                continue
+            logging.warning("Stripe permission check: %s: fail (%s)", name, _safe_stripe_error(exc))
+    logging.info(
+        "Stripe permission check: write access was not tested. "
+        "No customers, intents, or charges were created. "
+        "Taking a live pledge still needs write on Customers, SetupIntents, PaymentIntents, and PaymentMethods."
+    )
+
+
 def configure_payments():
     """Select Stripe test mode, live mode, or a local simulation.
 
     Test mode is the default. Live charges require STRIPE_TEST_MODE=false and live keys.
+    A restricted live key (rk_live_) is accepted the same way as sk_live_.
     Outside production, missing keys keep the app usable with a clearly labeled simulation.
     """
     secret = (os.environ.get("STRIPE_SECRET_KEY") or "").strip()
@@ -245,7 +291,7 @@ def configure_payments():
                 "The combo price is read from Stripe. The pledge form stays in simulation."
             )
             return
-        live_key_present = secret.startswith("sk_live_") or live_secret.startswith("sk_live_")
+        live_key_present = _is_live_secret(secret) or _is_live_secret(live_secret)
         if live_key_present:
             message = (
                 "STRIPE_TEST_MODE is on, but a live secret key is configured. "
@@ -265,13 +311,18 @@ def configure_payments():
         app.config["PAYMENTS_MODE"] = "simulate"
         return
 
-    if secret.startswith("sk_live_") and publishable.startswith("pk_live_"):
+    chosen_secret = ""
+    chosen_pub = ""
+    if _is_live_secret(secret) and publishable.startswith("pk_live_"):
         chosen_secret, chosen_pub = secret, publishable
-    elif live_secret.startswith("sk_live_") and live_publishable.startswith("pk_live_"):
+    elif _is_live_secret(live_secret) and live_publishable.startswith("pk_live_"):
         chosen_secret, chosen_pub = live_secret, live_publishable
+    elif _is_live_secret(live_secret) and publishable.startswith("pk_live_"):
+        chosen_secret, chosen_pub = live_secret, publishable
     else:
         raise ValueError(
-            "STRIPE_TEST_MODE=false requires live keys in STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY, "
+            "STRIPE_TEST_MODE=false requires a live secret (sk_live_ or rk_live_) and pk_live_ "
+            "in STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY, "
             "or in STRIPE_SECRET_KEY_LIVE and STRIPE_PUBLISHABLE_KEY_LIVE."
         )
     stripe.api_key = chosen_secret
@@ -279,6 +330,7 @@ def configure_payments():
     app.config["STRIPE_MODE"] = "live"
     app.config["PAYMENTS_MODE"] = "stripe"
     logging.warning("Stripe live mode enabled. Real charges will be processed.")
+    _probe_stripe_permissions()
 
 
 configure_payments()

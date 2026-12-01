@@ -100,8 +100,9 @@ def _test_mode():
 
 
 def combo_price_id():
+    """Stripe Price for the office combo. Live mode never uses the test Price."""
     explicit = (os.environ.get("STRIPE_COMBO_PRICE_ID") or "").strip()
-    if explicit:
+    if explicit and not (explicit == DEFAULT_TEST_PRICE_ID and not _test_mode()):
         return explicit
     if _test_mode():
         return DEFAULT_TEST_PRICE_ID
@@ -139,7 +140,10 @@ def refresh_combo_price():
         )
         logging.info("Combo price %s is %s cents", price_id, int(unit))
     except Exception:
-        logging.exception("Could not read Stripe price %s; using COMBO_PRICE", price_id or "(unset)")
+        logging.warning(
+            "Could not read Stripe price %s; using COMBO_PRICE. A restricted key can omit Prices read.",
+            price_id or "(unset)",
+        )
         _COMBO_CACHE.update(
             price_id=price_id,
             product_id=fallback_product,

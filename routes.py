@@ -3507,7 +3507,7 @@ def food_truck_pay_registration_fee(truck_id):
                 logging.error("CRITICAL: Stripe keys not configured for food truck registration")
                 return jsonify({'error': 'Payment system not configured'}), 500
             
-            if not current_secret_key.startswith(('sk_test_', 'sk_live_')):
+            if not current_secret_key.startswith(('sk_test_', 'sk_live_', 'rk_live_')):
                 logging.error(f"CRITICAL: Invalid Stripe key format: {current_secret_key[:20]}...")
                 return jsonify({'error': 'Payment system misconfigured'}), 500
             
@@ -3570,7 +3570,7 @@ def confirm_food_truck_registration_fee_payment(truck_id):
             flash('Registration recorded locally. No card was charged. This truck can now be chosen for events.', 'success')
             return redirect(url_for('food_truck_dashboard'))
 
-        if not current_secret_key or not current_secret_key.startswith(('sk_test_', 'sk_live_')):
+        if not current_secret_key or not current_secret_key.startswith(('sk_test_', 'sk_live_', 'rk_live_')):
             logging.error("Stripe secret key is missing or is not a test/live key")
             return jsonify({'error': 'Payment system misconfigured'}), 500
         

@@ -86,7 +86,7 @@ Every variable is listed in [`.env.example`](.env.example). The ones that matter
 | `APP_ENV` | yes in production | `development`, `testing`, or `production` |
 | `SESSION_SECRET` | yes in production | Signs session cookies |
 | `DATABASE_URL` | yes in production | Postgres URL. Empty locally uses SQLite at `instance/app.db` |
-| `STRIPE_SECRET_KEY` | yes in production | `sk_test_...` or, only with test mode off, `sk_live_...` |
+| `STRIPE_SECRET_KEY` | yes in production | `sk_test_...` or, only with test mode off, `sk_live_...` or a restricted `rk_live_...` |
 | `STRIPE_PUBLISHABLE_KEY` | yes in production | Matching `pk_test_...` or `pk_live_...` |
 | `STRIPE_TEST_MODE` | recommended | Defaults to `true` |
 | `STRIPE_COMBO_PRICE_ID` | no | Office combo Price. Test mode defaults to `price_1UaEDhBgt3ltA59nFLiZXZ2E` ($18). The app reads `unit_amount` from Stripe and does not create Prices. `COMBO_PRICE` is the fallback |
@@ -130,7 +130,7 @@ This is the smallest production path: one web service and one managed Postgres d
    - `RESTORE_EVENT_BACKUP` = `false`
 5. Add mail when you want the start note, pledge confirmation, e-ticket, and booking note delivered. On Render set `RESEND_API_KEY` and `MAIL_DEFAULT_SENDER` (a verified sender, such as `Green Truck <hello@yourdomain>`). Leave both empty and mail is logged only. SMTP (`MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SERVER`) is the fallback when `RESEND_API_KEY` is empty.
 6. Deploy. Open `/health` and expect `{"status":"healthy"}`. Log in at `/admin/login` with `ADMIN_EMAIL`.
-7. Run a pledge with the Stripe test card on a published event. In the Stripe test dashboard you should see a PaymentIntent in `requires_capture` (manual capture). Do not set `STRIPE_TEST_MODE=false` until that path is correct and you are ready to charge real cards. Live mode needs `sk_live_` / `pk_live_` keys and `STRIPE_TEST_MODE=false`.
+7. Run a pledge with the Stripe test card on a published event. In the Stripe test dashboard you should see a PaymentIntent in `requires_capture` (manual capture). Do not set `STRIPE_TEST_MODE=false` until that path is correct and you are ready to charge real cards. Live mode needs `pk_live_` plus `sk_live_` or a restricted `rk_live_` key, and `STRIPE_TEST_MODE=false`.
 
 `render.yaml` marks the Stripe, admin, and mail values as values you type in the dashboard. It does not contain secrets.
 
