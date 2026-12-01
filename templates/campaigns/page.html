@@ -264,7 +264,7 @@
                 </form>
                 {% else %}
                 {% if office.community %}
-                <button class="gt-button gt-button-primary gt-cta" type="button" data-open-pledge>Buy meals — ${{ office.meal_price }}</button>
+                <button class="gt-button gt-button-primary gt-cta" type="button" data-open-pledge>Gift a meal — ${{ office.meal_price }}</button>
                 <p class="gt-note">Only charged if we reach {{ office.needed }} meals{% if office.deadline_label %} by {{ office.deadline_label }}{% endif %}.</p>
                 {% else %}
                 <button class="gt-button gt-button-primary gt-cta" type="button" data-open-pledge>Get my combo — ${{ combo_price }}</button>
@@ -405,7 +405,7 @@
             <div id="card-element" class="gt-card"></div>
             <input type="hidden" name="stripe_payment_method" id="stripe-method">
             {% endif %}
-            <button class="gt-button gt-button-primary" id="pledge-submit" type="submit">{% if office.community %}Buy 1 meal · {{ office.charge_note }}{% else %}Pledge{% endif %}</button>
+            <button class="gt-button gt-button-primary" id="pledge-submit" type="submit">{% if office.community %}Gift 1 meal · {{ office.charge_note }}{% else %}Pledge{% endif %}</button>
         </form>
     </dialog>
     {% endif %}
@@ -525,7 +525,7 @@
                 var pledgeForm = document.getElementById("pledge-form");
                 if (pledgeForm && pledgeForm.getAttribute("data-community") === "1") {
                     var note = pledgeForm.getAttribute("data-charge-note") || "only charged if funded";
-                    submit.textContent = "Buy " + next + (next === 1 ? " meal" : " meals") + " · " + note;
+                    submit.textContent = "Gift " + next + (next === 1 ? " meal" : " meals") + " · " + note;
                 } else {
                     submit.textContent = "Pledge " + money(all) + " · only charged if goal met";
                 }

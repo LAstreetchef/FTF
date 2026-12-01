@@ -233,7 +233,10 @@ def test_community_meal_drive(client):
     page = client.get("/c/feed-test")
     assert page.status_code == 200
     body = page.data
-    assert b"Buy meals" in body
+    assert "Gift a meal —".encode() in body
+    assert b"Gift 1 meal" in body
+    assert "Buy meals —".encode() not in body
+    assert b"Buy 1 meal" not in body
     assert b"0 of 98 meals funded" in body
     assert b"Family of 4" in body
     assert b"Date set once funded" in body
