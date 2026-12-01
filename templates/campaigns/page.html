@@ -408,7 +408,7 @@
             <input type="hidden" name="stripe_payment_method" id="stripe-method">
             {% endif %}
             <button class="gt-button gt-button-primary" id="pledge-submit" type="submit">{% if office.community %}Gift 1 meal{% else %}Pledge{% endif %}</button>
-            {% if office.community %}<p class="gt-note">{{ office.charge_note|capitalize }}.</p>{% endif %}
+            {% if office.community %}<p class="gt-note">{{ office.charge_note[:1]|upper }}{{ office.charge_note[1:] }}.</p>{% endif %}
         </form>
     </dialog>
     {% endif %}
