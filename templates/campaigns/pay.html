@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Finish your meal payment — Green Truck</title>
+    <style>
+        body { font: 16px/1.5 system-ui, sans-serif; max-width: 28rem; margin: 3rem auto; padding: 0 1rem; color: #111; }
+        #card { padding: .75rem; border: 1px solid #bbb; border-radius: 8px; margin: 1rem 0; }
+        button { font: inherit; padding: .75rem 1.25rem; border: 0; border-radius: 999px; background: #111; color: #fff; width: 100%; }
+        button[disabled] { opacity: .5; }
+        .note { font-size: .875rem; color: #555; }
+    </style>
+</head>
+<body>
+    <p id="msg">{{ message }}</p>
+    {% if secret and stripe_key %}
+    {% if needs_card %}
+    <div id="card"></div>
+    <button id="pay" type="button">Pay</button>
+    {% endif %}
+    {% if disclosure %}<p class="note">{{ disclosure }}</p>{% endif %}
+    <script src="https://js.stripe.com/v3/"></script>
+    <script>
+        var stripe = Stripe({{ stripe_key|tojson }});
+        var secret = {{ secret|tojson }};
+        var msg = document.getElementById("msg");
+        function finish(result) {
+            if (result.error) {
+                msg.textContent = result.error.message;
+                var again = document.getElementById("pay");
+                if (again) again.disabled = false;
+                return;
+            }
+            fetch(window.location.pathname, { method: "POST" }).then(function () {
+                msg.textContent = "Paid. Thank you. A receipt is on its way.";
+                var box = document.getElementById("card");
+                var btn = document.getElementById("pay");
+                if (box) box.remove();
+                if (btn) btn.remove();
+            });
+        }
+        {% if needs_card %}
+        var card = stripe.elements().create("card", { style: { base: { fontSize: "16px" } } });
+        card.mount("#card");
+        document.getElementById("pay").addEventListener("click", function (event) {
+            event.target.disabled = true;
+            stripe.confirmCardPayment(secret, { payment_method: { card: card } }).then(finish);
+        });
+        {% else %}
+        stripe.confirmCardPayment(secret).then(finish);
+        {% endif %}
+    </script>
+    {% endif %}
+</body>
+</html>
