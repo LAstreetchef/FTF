@@ -70,6 +70,14 @@ CSV_FIELDS = [
     "give_back_cause",
     "slug",
     "sponsor_anonymous",
+    "campaign_type",
+    "title",
+    "neighborhood",
+    "partner_name",
+    "serve_date",
+    "deadline",
+    "match_line",
+    "goal_amount",
 ]
 
 DEMO_CAMPAIGNS = [
@@ -369,7 +377,7 @@ def ensure_anon_check():
     db.session.commit()
 
 
-E2E_SLUGS = {"e2e-fund", "e2e-miss"}
+E2E_SLUGS = {"e2e-fund", "e2e-miss", "feed-la-check"}
 E2E_FUND_GOAL = 36.0
 
 
@@ -403,6 +411,45 @@ def _e2e_page(slug):
     if not page or not (page.contact_email or "").endswith(".example"):
         return None
     return page
+
+
+def ensure_feed_la_demo():
+    """Example community meal drive. Not a customer, and not /c/preview."""
+    if os.environ.get("APP_ENV") == "testing":
+        return
+    samples = (
+        {
+            "slug": "feed-la-demo",
+            "company_name": "Feed LA",
+            "neighborhood": "South Los Angeles",
+            "note": "Hot meals for families in Los Angeles. This page is an example. It is not a real drive.",
+        },
+        {
+            "slug": "feed-la-check",
+            "company_name": "Feed LA Check",
+            "neighborhood": "Los Angeles",
+            "note": "Example page for a test-card hold. It is not a real drive.",
+        },
+    )
+    for item in samples:
+        if CampaignPage.query.filter_by(slug=item["slug"]).first():
+            continue
+        page = CampaignPage(
+            slug=item["slug"],
+            company_name=item["company_name"],
+            contact_name="Alex Example",
+            contact_email=f"alex@{item['slug']}.example",
+            personal_note=item["note"],
+            campaign_type="community",
+            neighborhood=item["neighborhood"],
+            partner_name="Example Shelter",
+            match_line="Every meal you buy, Example Shelter matches.",
+            goal_amount=1750,
+        )
+        db.session.add(page)
+        db.session.flush()
+        _ensure_community_event(page)
+    db.session.commit()
 
 
 def seed_demo_campaigns():
@@ -458,6 +505,29 @@ def upsert_campaign_row(row):
     page.set_suggested_dates(parse_dates(row.get("suggested_dates") or ""))
     if "sponsor_anonymous" in row:
         page.sponsor_anonymous = (row.get("sponsor_anonymous") or "").strip().lower() in {"1", "true", "yes", "on"}
+    title = (row.get("title") or "").strip()
+    if title:
+        page.company_name = title[:160]
+    kind = (row.get("campaign_type") or "").strip().lower()
+    if kind in {"community", "feed-la", "feed la"}:
+        page.campaign_type = "community"
+        if "neighborhood" in row:
+            page.neighborhood = (row.get("neighborhood") or "").strip()[:120]
+        if "partner_name" in row:
+            page.partner_name = (row.get("partner_name") or "").strip()[:160]
+        if "serve_date" in row:
+            page.serve_date = (row.get("serve_date") or "").strip()[:10]
+        if "deadline" in row:
+            page.deadline_on = (row.get("deadline") or "").strip()[:10]
+        if "match_line" in row:
+            page.match_line = (row.get("match_line") or "").strip()[:240]
+        if "goal_amount" in row and (row.get("goal_amount") or "").strip():
+            try:
+                page.goal_amount = float(row.get("goal_amount"))
+            except ValueError:
+                return None, f"Goal for {company} should be a number of dollars."
+        db.session.flush()
+        _ensure_community_event(page)
     return page, None
 
 
@@ -488,6 +558,13 @@ def ensure_campaign_columns():
         "host_token": "VARCHAR(64)",
         "goal_notified": "BOOLEAN",
         "sponsor_anonymous": "BOOLEAN NOT NULL DEFAULT false" if db.engine.dialect.name == "postgresql" else "BOOLEAN DEFAULT 0",
+        "campaign_type": "VARCHAR(20) DEFAULT 'office'",
+        "neighborhood": "VARCHAR(120)",
+        "partner_name": "VARCHAR(160)",
+        "serve_date": "VARCHAR(10)",
+        "deadline_on": "VARCHAR(10)",
+        "match_line": "VARCHAR(240)",
+        "goal_amount": "FLOAT",
     }
     changed = False
     for name, column_type in additions.items():
@@ -570,6 +647,89 @@ def _sponsor_organizer(page, name, email=None):
     return organizer
 
 
+def _is_community(page):
+    return (page.campaign_type or "") == "community"
+
+
+def _disclosure(page):
+    sentence = (
+        "Green Truck is a business. It is paid to cook and serve these meals. "
+        "A purchase here is not tax-deductible"
+    )
+    partner = (page.partner_name or "").strip()
+    if partner:
+        return sentence + f" unless it is made through {partner}."
+    return sentence + "."
+
+
+def _community_when(page):
+    if page.serve_date:
+        try:
+            return datetime.strptime(page.serve_date, "%Y-%m-%d").strftime("%b %-d, %Y")
+        except ValueError:
+            pass
+    return "Date set once funded"
+
+
+def _meal_share(page, url, quantity=None):
+    place = (page.neighborhood or "Los Angeles").strip()
+    if quantity:
+        count = int(quantity)
+        word = "meal" if count == 1 else "meals"
+        return f"I just bought {count} {word} for families in {place}. {url}"
+    goal = page.goal_amount or minimum_amount()
+    if goal == int(goal):
+        goal = int(goal)
+    return (
+        f"Buy a meal for a family in {place}. ${combo_price()} a meal. "
+        f"Nobody is charged unless we reach ${goal:,}. {url}"
+    )
+
+
+def _ensure_community_event(page):
+    """Open a community drive for pledges. Office campaigns are unchanged."""
+    if page.event_id and page.event:
+        return page.event
+    goal = float(page.goal_amount or minimum_amount())
+    organizer = _sponsor_organizer(
+        page,
+        page.contact_name or "Green Truck",
+        page.contact_email or f"meals-{page.slug}@example.com",
+    )
+    truck = _green_truck()
+    when = datetime(2026, 12, 31, 11, 0)
+    if page.serve_date:
+        try:
+            when = datetime.strptime(page.serve_date, "%Y-%m-%d").replace(hour=11)
+        except ValueError:
+            pass
+    place = (page.neighborhood or page.partner_name or "Los Angeles")[:200]
+    event = Event(
+        name=(page.company_name or "Feed LA")[:200],
+        description=combo_label(),
+        date=when,
+        location=place,
+        organizer_id=organizer.id,
+        food_truck_id=truck.id,
+        markup_percentage=0,
+        pledge_goal=goal,
+        status="pending",
+        organizer_fee_charged=True,
+    )
+    event.set_selected_menu_items([{
+        "name": "Meal",
+        "price": combo_price(),
+        "original_price": combo_price(),
+        "marked_up_price": combo_price(),
+        "description": combo_description(),
+    }])
+    db.session.add(event)
+    db.session.flush()
+    page.event_id = event.id
+    page.campaign_type = "community"
+    return event
+
+
 def _status_label(page):
     event = page.event
     if not event:
@@ -585,14 +745,21 @@ def _status_label(page):
     return "started"
 
 
-def campaign_closes_at(event):
-    """When this office campaign must be captured or released.
+def campaign_closes_at(event, deadline_on=None):
+    """When this campaign must be captured or released.
 
     Stripe card holds last about seven days. Close two hours before that
-    so a sleeping host still beats capture_before.
+    so a sleeping host still beats capture_before. A campaign deadline
+    can only make that window shorter.
     """
     started = event.created_at or datetime.utcnow()
     configured = started + timedelta(days=campaign_days())
+    if deadline_on:
+        try:
+            day = datetime.strptime(deadline_on, "%Y-%m-%d").replace(hour=23, minute=59)
+            configured = min(configured, day)
+        except ValueError:
+            pass
     hold_limit = started + timedelta(days=7) - timedelta(hours=2)
     return min(configured, hold_limit)
 
@@ -614,11 +781,18 @@ def _cancel_for_deadline(page, event):
     release_and_notify_pledgers(event)
     event.status = "cancelled"
     recipient = (page.contact_email or (event.organizer.email if event.organizer else ""))[:120]
-    subject = f"{page.company_name} truck day ended"
-    body = (
-        f"{page.company_name} did not reach ${minimum_amount():,} in {campaign_days()} days. "
-        "Card holds were released. No one was charged."
-    )
+    if _is_community(page):
+        subject = f"{page.company_name} did not reach its goal"
+        body = (
+            f"{page.company_name} did not reach its goal. "
+            "Card holds were released. No one was charged."
+        )
+    else:
+        subject = f"{page.company_name} truck day ended"
+        body = (
+            f"{page.company_name} did not reach ${minimum_amount():,} in {campaign_days()} days. "
+            "Card holds were released. No one was charged."
+        )
     sent = False
     if recipient and not app.config.get("MAIL_SUPPRESS_SEND"):
         sent = bool(send_email(recipient, subject, body))
@@ -653,7 +827,7 @@ def sweep_campaign_deadlines(only_page=None):
         if event.is_goal_met():
             _capture_pending(page, event)
             continue
-        if now >= campaign_closes_at(event):
+        if now >= campaign_closes_at(event, page.deadline_on if _is_community(page) else None):
             _cancel_for_deadline(page, event)
             closed += 1
     return closed
@@ -814,10 +988,10 @@ def _milestone(percent):
     return ""
 
 
-def _urgent_label(closes_at, gap):
+def _urgent_label(closes_at, gap, unit="combos", stake="nobody eats"):
     seconds = max(0, (closes_at - datetime.utcnow()).total_seconds())
     total_minutes = int(seconds // 60)
-    return f"Ends in {total_minutes // 60:02d}:{total_minutes % 60:02d}. {gap} combos to go or nobody eats."
+    return f"Ends in {total_minutes // 60:02d}:{total_minutes % 60:02d}. {gap} {unit} to go or {stake}."
 
 
 def office_snapshot(page):
@@ -845,7 +1019,8 @@ def office_snapshot(page):
         if label and len(wall) < 5:
             wall.append({"name": label, "count": count, "team": bool(meta.get("team"))})
     weekday = _WEEKDAY_NAME.get(page.preferred_weekday or "", "")
-    when = _when_label(page, event)
+    community = _is_community(page)
+    when = _community_when(page) if community else _when_label(page, event)
     share_url = url_for("campaign_page", slug=page.slug, _external=True)
     if event:
         percent, percent_label = _progress_percent(
@@ -853,14 +1028,24 @@ def office_snapshot(page):
         )
     else:
         percent, percent_label = 0, "0%"
-    share = _share_pack(share_url, page.company_name, gap, when, _host_line(page), percent_label)
+    if community:
+        share_text = _meal_share(page, share_url)
+        share = _share_pack(share_url, page.company_name, gap, when, "", "")
+        share["text"] = share_text
+        share["mailto"] = "mailto:?subject=" + quote(f"Meals for families in {page.neighborhood or 'Los Angeles'}") + "&body=" + quote(share_text)
+        share["sms"] = "sms:?&body=" + quote(share_text)
+    else:
+        share = _share_pack(share_url, page.company_name, gap, when, _host_line(page), percent_label)
     closes = None
     urgent = False
     countdown = ""
     if event and event.created_at and event.status == "pending" and not event.is_goal_met():
-        closes = campaign_closes_at(event)
+        closes = campaign_closes_at(event, page.deadline_on if community else None)
         urgent = (closes - datetime.utcnow()).total_seconds() <= 48 * 3600
-        countdown = _urgent_label(closes, gap) if urgent else _countdown_label(closes)
+        if community:
+            countdown = _urgent_label(closes, gap, "meals", "nobody is served") if urgent else _countdown_label(closes)
+        else:
+            countdown = _urgent_label(closes, gap) if urgent else _countdown_label(closes)
     return {
         "started": event is not None,
         "host": _is_host(page),
@@ -879,7 +1064,12 @@ def office_snapshot(page):
         "booked": bool(page.booked_date and event and event.organizer_entree_claimed),
         "booked_label": format_date(page.booked_date) if page.booked_date else "",
         "when": when,
-        "city": office_city(page.office_address),
+        "city": (page.neighborhood or "").strip() if community else office_city(page.office_address),
+        "community": community,
+        "partner_name": (page.partner_name or "").strip(),
+        "match_line": (page.match_line or "").strip(),
+        "disclosure": _disclosure(page) if community else "",
+        "unit": "meals" if community else "combos",
         "dates": [(item, format_date(item)) for item in _office_dates(page)],
         "status": _status_label(page),
         "share_url": share["url"],
@@ -894,8 +1084,11 @@ def office_snapshot(page):
         "countdown": countdown,
         "urgent": urgent,
         "close_gap": bool(event and _is_host(page) and percent >= 75 and not event.is_goal_met() and gap > 0),
-        "host_line": _host_line(page) if event else "",
-        "paste": _sponsor_paste(page, share_url) if event else "",
+        "host_line": (
+            f"Green Truck is cooking meals for families in {page.neighborhood or 'Los Angeles'}."
+            if community and event else (_host_line(page) if event else "")
+        ),
+        "paste": (_meal_share(page, share_url) if community else _sponsor_paste(page, share_url)) if event else "",
         "days": campaign_days(),
         "anonymous": bool(page.sponsor_anonymous),
         "ticket_host": "Your office's host" if page.sponsor_anonymous else _public_host(page),
@@ -916,12 +1109,20 @@ def _notify_goal(page, event):
     if page.goal_notified:
         return
     recipient = (page.contact_email or (event.organizer.email if event.organizer else ""))[:120]
-    subject = f"{page.company_name} reached the Green Truck goal"
-    body = (
-        f"{page.company_name} reached ${minimum_amount():,}. "
-        f"Pick one {office_snapshot(page)['weekday_label'] or 'day'} in December.\n"
-        f"{url_for('campaign_page', slug=page.slug, _external=True)}"
-    )
+    if _is_community(page):
+        subject = f"{page.company_name} reached its meal goal"
+        body = (
+            f"{page.company_name} reached ${float(event.pledge_goal):,.0f}. "
+            f"Green Truck will cook and serve the meals. {_community_when(page)}.\n"
+            f"{url_for('campaign_page', slug=page.slug, _external=True)}"
+        )
+    else:
+        subject = f"{page.company_name} reached the Green Truck goal"
+        body = (
+            f"{page.company_name} reached ${minimum_amount():,}. "
+            f"Pick one {office_snapshot(page)['weekday_label'] or 'day'} in December.\n"
+            f"{url_for('campaign_page', slug=page.slug, _external=True)}"
+        )
     sent = False
     if recipient and not app.config.get("MAIL_SUPPRESS_SEND"):
         sent = bool(send_email(recipient, subject, body))
@@ -931,10 +1132,30 @@ def _notify_goal(page, event):
     page.goal_notified = True
 
 
+def _meal_count(pledge):
+    meta = _pledge_meta(pledge)
+    qty = meta.get("quantity")
+    if isinstance(qty, int):
+        return qty
+    price = combo_price() or 1
+    return max(1, int(round((pledge.amount or 0) / price)))
+
+
 def _ticket_body(page, event, pledge, total):
     subtotal = pledge.amount or 0
     fee = pledge.processing_fee or 0
     rate_label = f"{campaign_fee_rate() * 100:.1f}".rstrip("0").rstrip(".")
+    if _is_community(page):
+        count = _meal_count(pledge)
+        word = "meal" if count == 1 else "meals"
+        place = page.neighborhood or "Los Angeles"
+        return (
+            f"You funded {count} {word} for families in {place}.\n\n"
+            f"Meals: ${subtotal:.2f}\n"
+            f"Service fee ({rate_label}%): ${fee:.2f}\nTotal charged: ${total:.2f}\n\n"
+            f"{_disclosure(page)}\n\n"
+            f"{page.company_name}\n{event.location}\n{_community_when(page)}\n"
+        )
     host_label = "Your office's host" if page.sponsor_anonymous else (page.contact_name or "Your office's host")
     return (
         f"Thank you for your pledge! Your payment has been processed.\n\n"
@@ -946,8 +1167,40 @@ def _ticket_body(page, event, pledge, total):
     )
 
 
+def _send_meal_hold(page, event, pledge):
+    """Receipt for a community meal that is authorized, not captured yet."""
+    count = _meal_count(pledge)
+    word = "meal" if count == 1 else "meals"
+    place = page.neighborhood or "Los Angeles"
+    subtotal = pledge.amount or 0
+    fee = pledge.processing_fee or 0
+    total = subtotal + fee
+    rate_label = f"{campaign_fee_rate() * 100:.1f}".rstrip("0").rstrip(".")
+    subject = f"You reserved {count} {word} for families in {place}"
+    body = (
+        f"You reserved {count} {word} for families in {place}.\n\n"
+        f"Meals: ${subtotal:.2f}\n"
+        f"Service fee ({rate_label}%): ${fee:.2f}\n"
+        f"Total if the goal is met: ${total:.2f}\n\n"
+        "Your card is not charged unless the campaign reaches its goal. "
+        "If it does not, the hold is released and nobody is charged.\n\n"
+        f"{_disclosure(page)}\n"
+    )
+    sent = False
+    if pledge.email and not app.config.get("MAIL_SUPPRESS_SEND"):
+        sent = bool(send_email(pledge.email, subject, body))
+    else:
+        logging.info("Meal hold email logged, not sent, for pledge %s", pledge.id)
+    _log_campaign_email(pledge.email, subject, body, sent)
+    db.session.commit()
+    return sent
+
+
 def _send_ticket(page, event, pledge, total):
-    subject = f"Your E-Ticket for {event.name}"
+    if _is_community(page):
+        subject = f"Receipt: meals for families in {page.neighborhood or 'Los Angeles'}"
+    else:
+        subject = f"Your E-Ticket for {event.name}"
     body = _ticket_body(page, event, pledge, total)
     sent = False
     if pledge.email and not app.config.get("MAIL_SUPPRESS_SEND"):
@@ -996,7 +1249,10 @@ def _settle(page, event, pledge):
         gift = pledge.is_gift
         if gift and not pledge.recipient_email:
             pledge.is_gift = False
-        send_conditional_pledge_confirmation(pledge, event)
+        if _is_community(page):
+            _send_meal_hold(page, event, pledge)
+        else:
+            send_conditional_pledge_confirmation(pledge, event)
         pledge.is_gift = gift
     except Exception:
         logging.exception("Conditional pledge email failed for pledge %s", pledge.id)
@@ -1019,6 +1275,11 @@ def _thanks_view(page):
         page.event.is_goal_met(),
     )
     pack = _share_pack(url, page.company_name, gap, when, percent_label=percent_label)
+    quantity = int(meta.get("quantity") or 1)
+    if _is_community(page):
+        pack["text"] = _meal_share(page, url, quantity)
+        pack["mailto"] = "mailto:?subject=" + quote("Meals for LA families") + "&body=" + quote(pack["text"])
+        pack["sms"] = "sms:?&body=" + quote(pack["text"])
     return {
         "url": pack["url"],
         "text": pack["text"],
@@ -1029,7 +1290,7 @@ def _thanks_view(page):
         "ticket": pledge.ticket_code or "",
         "gift": bool(pledge.is_gift),
         "recipient": pledge.recipient_name or "",
-        "quantity": int(meta.get("quantity") or 1),
+        "quantity": quantity,
     }
 
 

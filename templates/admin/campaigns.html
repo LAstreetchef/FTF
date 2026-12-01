@@ -19,6 +19,7 @@
                     <p class="mb-2">Columns, in any order. <code>company</code> is required. Re-importing the same <code>slug</code> updates the page and keeps its views and requests.</p>
                     <p class="small text-secondary mb-3"><code>{{ csv_fields|join(', ') }}</code></p>
                     <p class="small">Dates look like <code>2026-12-04|2026-12-09|2026-12-11</code>. Use fake rows in this public repo. Put real prospects only in the live database.</p>
+                    <p class="small">A meal drive uses <code>campaign_type</code> <code>community</code>, plus optional <code>title</code>, <code>neighborhood</code>, <code>partner_name</code>, <code>serve_date</code>, <code>deadline</code>, <code>match_line</code>, and <code>goal_amount</code>. Leave <code>serve_date</code> blank and the page says the date is set once funded.</p>
                     <form method="post" action="{{ url_for('admin_campaign_import') }}" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-center">
                         <input class="form-control" type="file" name="csv_file" accept=".csv,text/csv" required>
                         <button class="btn btn-dark" type="submit">Create pages</button>

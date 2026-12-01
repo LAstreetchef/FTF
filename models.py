@@ -919,6 +919,14 @@ class CampaignPage(db.Model):
     host_token = db.Column(db.String(64))
     goal_notified = db.Column(db.Boolean, default=False)
     sponsor_anonymous = db.Column(db.Boolean, default=False)
+    # community = people anywhere buy meals Green Truck cooks for families.
+    campaign_type = db.Column(db.String(20), default="office")
+    neighborhood = db.Column(db.String(120))
+    partner_name = db.Column(db.String(160))
+    serve_date = db.Column(db.String(10))
+    deadline_on = db.Column(db.String(10))
+    match_line = db.Column(db.String(240))
+    goal_amount = db.Column(db.Float)
 
     views = db.relationship("CampaignView", backref="campaign", lazy=True)
     quote_requests = db.relationship("QuoteRequest", backref="campaign", lazy=True)

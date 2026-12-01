@@ -213,6 +213,79 @@ def test_office_reaches_the_goal_and_books_a_day(client):
     assert b"booked" in listing.data
 
 
+def test_community_meal_drive(client):
+    from unittest.mock import MagicMock, patch
+
+    from models import EmailLog, Event
+
+    _login_admin(client)
+    csv_body = (
+        "company,campaign_type,title,neighborhood,partner_name,match_line,goal_amount,slug,contact_name,contact_email,personal_note\n"
+        'Feed LA,community,Feed LA,South Los Angeles,Example Shelter,"Every meal you buy, Example Shelter matches.",1750,feed-test,Alex Example,alex@feed-test.example,Example meal drive. Not a real one.\n'
+    )
+    imported = client.post(
+        "/admin/campaigns/import",
+        data={"csv_file": (io.BytesIO(csv_body.encode()), "meals.csv")},
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert imported.status_code == 200
+    page = client.get("/c/feed-test")
+    assert page.status_code == 200
+    body = page.data
+    assert b"Buy meals" in body
+    assert b"0 of 98 meals funded" in body
+    assert b"Family of 4" in body
+    assert b"Date set once funded" in body
+    assert b"not tax-deductible" in body
+    assert b"Example Shelter" in body
+    assert b"Book now" not in body
+    assert b"Kam" not in body
+    with app.app_context():
+        record = CampaignPage.query.filter_by(slug="feed-test").one()
+        event = Event.query.get(record.event_id)
+        assert record.campaign_type == "community"
+        assert event.pledge_goal == 1750
+        assert event.status == "pending"
+
+    intent = MagicMock()
+    intent.id = "pi_meals"
+    intent.status = "requires_capture"
+    intent.amount = 7524
+
+    def _intent_for(amount_cents):
+        created = MagicMock()
+        created.id = f"pi_{amount_cents}"
+        created.status = "requires_capture"
+        created.amount = amount_cents
+        return created
+
+    catalog_price = MagicMock(unit_amount=1800, currency="usd", product="prod_VbR57kEpMXLiP4")
+    with patch("green_truck_menu.stripe.Price.retrieve", return_value=catalog_price), \
+         patch("utils.stripe.PaymentIntent.create", side_effect=lambda **kwargs: _intent_for(kwargs["amount"])) as create_intent, \
+         patch("payments.stripe.PaymentIntent.confirm", side_effect=lambda intent_id, **kwargs: _intent_for(intent.amount)):
+        from green_truck_menu import refresh_combo_price
+        refresh_combo_price()
+        pledged = client.post("/c/feed-test/pledge", data={
+            "supporter_name": "Sam Example",
+            "supporter_email": "sam@feed-test.example",
+            "quantity": "4",
+            "stripe_payment_method": "pm_card_visa",
+        }, follow_redirects=True)
+        assert pledged.status_code == 200, pledged.data[:500]
+        assert create_intent.call_args.kwargs["amount"] == 7524
+        assert b"I just bought 4 meals" in pledged.data
+    with app.app_context():
+        from models import Pledge
+        pledge = Pledge.query.filter_by(email="sam@feed-test.example").one()
+        assert pledge.amount == 72
+        assert pledge.status == "pending"
+        note = EmailLog.query.filter_by(recipient="sam@feed-test.example").one()
+        assert "4 meals" in note.body
+        assert "not tax-deductible" in note.body
+        assert "E-TICKET" not in note.body
+
+
 def test_sponsor_email_is_required_and_stored(client):
     from models import EmailLog
 

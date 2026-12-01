@@ -65,7 +65,7 @@
         <a href="#menu" aria-label="Classic menu"></a>
         <a href="#proof" aria-label="Story"></a>
     </nav>
-    <button class="gt-sticky-cta" type="button" data-open-office>{% if office.started %}Your order{% else %}Book now{% endif %}</button>
+    <button class="gt-sticky-cta" type="button" data-open-office>{% if office.community %}Buy meals{% elif office.started %}Your order{% else %}Book now{% endif %}</button>
 
     <main class="gt-chapters">
         <section class="gt-chapter" id="hero">
@@ -73,14 +73,14 @@
                 {{ frame('truck-exterior-02.jpg', '100vw', True) }}
             </div>
             <div class="gt-overlay">
-                <p class="gt-kicker">Holiday 2026{% if office.city %} · {{ office.city }}{% endif %}</p>
+                <p class="gt-kicker">{% if office.community %}{{ office.city or "Los Angeles" }}{% else %}Holiday 2026{% if office.city %} · {{ office.city }}{% endif %}{% endif %}</p>
                 <h1>Green Truck <span class="gt-x">X</span> {{ page.company_name }}</h1>
                 <p class="gt-kicker">A note from Green Truck</p>
                 <blockquote>
                     <p>{{ page.personal_note }}</p>
                     <footer>— Green Truck</footer>
                 </blockquote>
-                <button class="gt-button" type="button" data-open-office>{% if office.started %}Your order{% else %}Book now{% endif %}</button>
+                <button class="gt-button" type="button" data-open-office>{% if office.community %}Buy meals{% elif office.started %}Your order{% else %}Book now{% endif %}</button>
             </div>
         </section>
 
@@ -187,8 +187,12 @@
                 <div class="gt-confirm gt-thanks" role="status">
                     <p class="gt-kicker">Share to fill it faster</p>
                     <h2>You’re in.</h2>
+                    {% if office.community %}
+                    <p>{{ thanks.quantity }} meal{{ '' if thanks.quantity == 1 else 's' }} for families.</p>
+                    {% else %}
                     <p>{{ thanks.quantity }} combo{{ '' if thanks.quantity == 1 else 's' }}{% if thanks.gift %} for {{ thanks.recipient }}{% endif %}.</p>
                     {% if thanks.ticket %}<p>Ticket {{ thanks.ticket }}</p>{% endif %}
+                    {% endif %}
                     <p>You brought in {{ thanks.brought }} combos.</p>
                     <button class="gt-button" type="button" data-open-share data-share-personal data-share-url="{{ thanks.url }}" data-share-text="{{ thanks.text }}" data-share-mail="{{ thanks.mailto }}" data-share-sms="{{ thanks.sms }}">Share</button>
                     <div id="thanks-qr" hidden>{{ thanks.qr }}</div>
@@ -197,7 +201,9 @@
                 <header class="gt-event-head">
                     <h2>Green Truck X {{ page.company_name }}</h2>
                     <p>{{ office.host_line }}</p>
-                    <p>{{ office.when }}{% if office.city %} · {{ office.city }}{% endif %}</p>
+                    <p>{{ office.when }}{% if office.city and not office.community %} · {{ office.city }}{% endif %}{% if office.partner_name %} · {{ office.partner_name }}{% endif %}</p>
+                    {% if office.match_line %}<p>{{ office.match_line }}</p>{% endif %}
+                    {% if office.disclosure %}<p>{{ office.disclosure }}</p>{% endif %}
                     {% if office.host %}
                     {% if just_started %}<p class="gt-kicker">You're the host</p>{% endif %}
                     <p class="gt-kicker">How it works for you</p>
@@ -213,14 +219,18 @@
                 </header>
                 <aside class="gt-event-side">
                     <p><strong>${{ "{:,.0f}".format(office.raised) }}</strong> raised · ${{ "{:,.0f}".format(office.to_go) }} to go · {{ office.percent_label }}</p>
+                    {% if office.community %}
+                    <p>{{ office.meals }} of {{ office.needed }} meals funded · {{ office.gap }} meals to go</p>
+                    {% else %}
                     <p>{{ office.meals }} of {{ office.needed }} combos · {{ office.gap }} combos to go{% if office.team_meals %} · {{ office.team_meals }} team combos{% endif %}</p>
+                    {% endif %}
                     <div class="gt-meter" aria-hidden="true">
                         <span style="width: {{ office.percent }}%"></span>
                         <i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i><i style="left:100%"></i>
                     </div>
                     {% if office.milestone %}<p>{{ office.milestone }}</p>{% endif %}
                     {% if office.countdown %}
-                    <p class="gt-countdown{% if office.urgent %} is-urgent{% endif %}" data-deadline="{{ office.closes_at }}" {% if office.urgent %}data-urgent="1" data-gap="{{ office.gap }}"{% endif %}>{{ office.countdown }}</p>
+                    <p class="gt-countdown{% if office.urgent %} is-urgent{% endif %}" data-deadline="{{ office.closes_at }}" {% if office.community %}data-unit="meals" data-stake="nobody is served"{% endif %} {% if office.urgent %}data-urgent="1" data-gap="{{ office.gap }}"{% endif %}>{{ office.countdown }}</p>
                     {% endif %}
                     {% if office.wall %}
                     <div class="gt-ticker">
@@ -251,7 +261,11 @@
                     <button class="gt-button gt-button-primary" type="submit">Book this day</button>
                 </form>
                 {% else %}
+                {% if office.community %}
+                <button class="gt-button gt-button-primary gt-cta" type="button" data-open-pledge>Buy meals — ${{ combo_price }}</button>
+                {% else %}
                 <button class="gt-button gt-button-primary gt-cta" type="button" data-open-pledge>Get my combo — ${{ combo_price }}</button>
+                {% endif %}
                 {% endif %}
                 {% if office.close_gap %}
                 <button class="gt-button" type="button" data-open-pledge data-qty="{{ office.gap }}">Close the gap — {{ office.gap }} combos</button>
@@ -315,11 +329,11 @@
     <dialog class="gt-sheet" id="pledge-sheet" {% if open_pledge %}open{% endif %}>
         <div class="gt-sheet-photo" aria-hidden="true">{{ frame('truck-exterior-04.jpg', '100vw') }}</div>
         <button class="gt-sheet-close" type="button" data-close-pledge>Close</button>
-        <form id="pledge-form" class="gt-form gt-sheet-scroll" method="post" action="{{ url_for('campaign_pledge', slug=page.slug) }}" data-fee-rate="{{ fee_rate }}">
+        <form id="pledge-form" class="gt-form gt-sheet-scroll" method="post" action="{{ url_for('campaign_pledge', slug=page.slug) }}" data-fee-rate="{{ fee_rate }}" {% if office.community %}data-community="1"{% endif %}>
             <p class="gt-kicker">{{ page.company_name }}</p>
-            <h2>Get my combo</h2>
+            <h2>{% if office.community %}Buy meals{% else %}Get my combo{% endif %}</h2>
             <p class="gt-recap">{{ office.when }}{% if office.city %} · {{ office.city }}{% endif %}</p>
-            <p class="gt-recap">${{ "{:,.0f}".format(office.raised) }} of ${{ "{:,}".format(office.goal) }} · {{ office.percent_label }} · {{ office.meals }} of {{ office.needed }} combos</p>
+            <p class="gt-recap">${{ "{:,.0f}".format(office.raised) }} of ${{ "{:,}".format(office.goal) }} · {{ office.percent_label }} · {{ office.meals }} of {{ office.needed }} {% if office.community %}meals funded{% else %}combos{% endif %}</p>
             <p class="gt-honeypot"><label>Website <input type="text" name="company_website" tabindex="-1" autocomplete="off"></label></p>
             {% if errors and open_pledge %}<div class="gt-errors" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
             <div class="gt-qty">
@@ -329,16 +343,25 @@
                 <strong id="combo-total" data-unit-cents="{{ unit_cents }}" data-fee-rate="{{ fee_rate }}">${{ "%.2f"|format(unit_cents / 100) }}</strong>
             </div>
             <ul class="gt-fee-lines">
-                <li><span>Combos × <span id="fee-qty">1</span></span><span id="fee-subtotal"></span></li>
+                <li><span>{% if office.community %}Meals{% else %}Combos{% endif %} × <span id="fee-qty">1</span></span><span id="fee-subtotal"></span></li>
                 <li><span>Service fee {{ "%.1f"|format(fee_rate * 100) }}%</span><span id="fee-amount"></span></li>
                 <li><strong>Total</strong><strong id="fee-total"></strong></li>
             </ul>
+            {% if office.community %}
+            <div class="gt-chips">
+                <button type="button" class="gt-chip" data-meal-qty="1">1 meal</button>
+                <button type="button" class="gt-chip" data-meal-qty="4">Family of 4</button>
+                <button type="button" class="gt-chip" data-meal-qty="10">10 meals</button>
+            </div>
+            {% else %}
             <div class="gt-chips">
                 <button type="button" class="gt-chip" data-team-qty="5">5 for the team</button>
                 <button type="button" class="gt-chip" data-team-qty="10">10 for the team</button>
                 <button type="button" class="gt-chip" data-team-qty="20">20 for the team</button>
             </div>
+            {% endif %}
             <input type="hidden" name="team_pool" id="team-pool" value="{{ form.get('team_pool', '') }}">
+            {% if not office.community %}
             <label class="gt-check"><input id="gift-toggle" name="gift" type="checkbox" {% if form.get('gift') %}checked{% endif %}> Gift a combo</label>
             <div id="gift-fields" {% if not form.get('gift') %}hidden{% endif %}>
                 <div class="gt-field">
@@ -350,6 +373,8 @@
                     <input id="recipient_email" name="recipient_email" type="email" value="{{ form.get('recipient_email', '') }}">
                 </div>
             </div>
+            {% endif %}
+            {% if not office.community %}
             <div class="gt-field">
                 <label for="entree">Entree <span>optional</span></label>
                 <select id="entree" name="entree">
@@ -359,6 +384,7 @@
                     {% endfor %}
                 </select>
             </div>
+            {% endif %}
             <div class="gt-field">
                 <label for="supporter_name">Name</label>
                 <input id="supporter_name" name="supporter_name" type="text" autocomplete="name" value="{{ form.get('supporter_name', '') }}" required>
@@ -367,7 +393,11 @@
                 <label for="supporter_email">Email</label>
                 <input id="supporter_email" name="supporter_email" type="email" autocomplete="email" value="{{ form.get('supporter_email', '') }}" required>
             </div>
+            {% if office.community %}
+            <p class="gt-note">Only charged if the goal is met. {{ office.disclosure }}</p>
+            {% else %}
             <p class="gt-note">Only charged if your office hits the goal.</p>
+            {% endif %}
             {% if payments_mode == 'stripe' %}
             <div id="card-element" class="gt-card"></div>
             <input type="hidden" name="stripe_payment_method" id="stripe-method">
@@ -488,7 +518,14 @@
             if (subLabel) subLabel.textContent = money(subtotal);
             if (feeLabel) feeLabel.textContent = money(fee);
             if (allLabel) allLabel.textContent = money(all);
-            if (submit) submit.textContent = "Pledge " + money(all) + " · only charged if goal met";
+            if (submit) {
+                var pledgeForm = document.getElementById("pledge-form");
+                if (pledgeForm && pledgeForm.getAttribute("data-community") === "1") {
+                    submit.textContent = "Buy " + next + (next === 1 ? " meal" : " meals") + " · only charged if funded";
+                } else {
+                    submit.textContent = "Pledge " + money(all) + " · only charged if goal met";
+                }
+            }
             if (pool) pool.value = team ? "1" : "";
         }
         function tick() {
@@ -501,7 +538,9 @@
                     var mins = Math.floor(left / 60000);
                     var hh = String(Math.floor(mins / 60)).padStart(2, "0");
                     var mm = String(mins % 60).padStart(2, "0");
-                    el.textContent = "Ends in " + hh + ":" + mm + ". " + gap + " combos to go or nobody eats.";
+                    var unit = el.getAttribute("data-unit") || "combos";
+                    var stake = el.getAttribute("data-stake") || "nobody eats";
+                    el.textContent = "Ends in " + hh + ":" + mm + ". " + gap + " " + unit + " to go or " + stake + ".";
                     el.classList.add("is-urgent");
                     return;
                 }
@@ -559,6 +598,10 @@
             } else if (target.hasAttribute("data-close-pledge")) {
                 hide(dialog("pledge-sheet"));
                 show(dialog("office-sheet"));
+            } else if (target.hasAttribute("data-meal-qty")) {
+                setQty(parseInt(target.getAttribute("data-meal-qty"), 10) || 1, false);
+                document.querySelectorAll("[data-meal-qty]").forEach(function (chip) { chip.classList.remove("is-on"); });
+                target.classList.add("is-on");
             } else if (target.hasAttribute("data-team-qty")) {
                 setQty(parseInt(target.getAttribute("data-team-qty"), 10) || 1, true);
                 document.querySelectorAll("[data-team-qty]").forEach(function (chip) { chip.classList.remove("is-on"); });
