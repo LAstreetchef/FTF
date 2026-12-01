@@ -1111,6 +1111,8 @@ def _deadline_label(page):
 def office_snapshot(page):
     event = page.event
     price = _meal_price(page) if _is_community(page) else combo_price()
+    if price == int(price):
+        price = int(price)
     raised = float(event.current_pledges or 0) if event else 0.0
     meals = int(round(raised / price)) if price else 0
     goal_amount = float(event.pledge_goal) if event and event.pledge_goal else float(minimum_amount())
