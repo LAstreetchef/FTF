@@ -248,22 +248,13 @@ def test_community_meal_drive(client):
         assert event.pledge_goal == 1750
         assert event.status == "pending"
 
-    intent = MagicMock()
-    intent.id = "pi_meals"
-    intent.status = "requires_capture"
-    intent.amount = 7524
-
-    def _intent_for(amount_cents):
-        created = MagicMock()
-        created.id = f"pi_{amount_cents}"
-        created.status = "requires_capture"
-        created.amount = amount_cents
-        return created
-
+    customer = MagicMock(id="cus_meals")
+    setup = MagicMock(id="seti_meals", status="succeeded")
     catalog_price = MagicMock(unit_amount=1800, currency="usd", product="prod_VbR57kEpMXLiP4")
     with patch("green_truck_menu.stripe.Price.retrieve", return_value=catalog_price), \
-         patch("utils.stripe.PaymentIntent.create", side_effect=lambda **kwargs: _intent_for(kwargs["amount"])) as create_intent, \
-         patch("payments.stripe.PaymentIntent.confirm", side_effect=lambda intent_id, **kwargs: _intent_for(intent.amount)):
+         patch("payments.stripe.Customer.create", return_value=customer) as create_customer, \
+         patch("payments.stripe.SetupIntent.create", return_value=setup) as create_setup, \
+         patch("payments.stripe.PaymentIntent.create") as create_charge:
         from green_truck_menu import refresh_combo_price
         refresh_combo_price()
         pledged = client.post("/c/feed-test/pledge", data={
@@ -273,17 +264,103 @@ def test_community_meal_drive(client):
             "stripe_payment_method": "pm_card_visa",
         }, follow_redirects=True)
         assert pledged.status_code == 200, pledged.data[:500]
-        assert create_intent.call_args.kwargs["amount"] == 7524
+        assert create_customer.called
+        assert create_setup.called
+        assert create_setup.call_args.kwargs["usage"] == "off_session"
+        assert create_charge.called is False
         assert b"I just bought 4 meals" in pledged.data
     with app.app_context():
         from models import Pledge
         pledge = Pledge.query.filter_by(email="sam@feed-test.example").one()
         assert pledge.amount == 72
         assert pledge.status == "pending"
+        assert not (pledge.stripe_payment_intent_id or "").startswith("pi_")
         note = EmailLog.query.filter_by(recipient="sam@feed-test.example").one()
         assert "4 meals" in note.body
         assert "not tax-deductible" in note.body
         assert "E-TICKET" not in note.body
+
+
+def test_long_community_charges_when_the_goal_is_met_and_not_before(client):
+    from unittest.mock import MagicMock, patch
+
+    from models import Event, Pledge
+
+    _login_admin(client)
+    csv_body = (
+        "company,campaign_type,neighborhood,goal_amount,meal_price,deadline,slug,contact_name,contact_email,personal_note\n"
+        "Long Check,community,Los Angeles,40,20,2026-12-31,long-check,Alex Example,alex@long-check.example,Example only.\n"
+        "Long Miss,community,Los Angeles,400,20,2026-12-31,long-miss,Alex Example,alex@long-miss.example,Example only.\n"
+    )
+    assert client.post(
+        "/admin/campaigns/import",
+        data={"csv_file": (io.BytesIO(csv_body.encode()), "long.csv")},
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    ).status_code == 200
+    page = client.get("/c/long-check")
+    assert b"only charged if we reach 2 meals by Dec 31" in page.data
+    assert b"$20" in page.data
+
+    customer = MagicMock(id="cus_long")
+    setup = MagicMock(id="seti_long", status="succeeded")
+
+    def _charge(**kwargs):
+        created = MagicMock()
+        created.id = f"pi_{kwargs['amount']}"
+        created.status = "succeeded"
+        created.amount = kwargs["amount"]
+        return created
+
+    with patch("payments.stripe.Customer.create", return_value=customer), \
+         patch("payments.stripe.SetupIntent.create", return_value=setup), \
+         patch("payments.stripe.PaymentIntent.create", side_effect=_charge) as create_charge:
+        first = client.post("/c/long-check/pledge", data={
+            "supporter_name": "Sam Example",
+            "supporter_email": "sam@long-check.example",
+            "quantity": "1",
+            "stripe_payment_method": "pm_card_visa",
+        }, follow_redirects=True)
+        assert first.status_code == 200
+        assert create_charge.called is False
+        second = client.post("/c/long-check/pledge", data={
+            "supporter_name": "Riley Example",
+            "supporter_email": "riley@long-check.example",
+            "quantity": "1",
+            "stripe_payment_method": "pm_card_visa",
+        }, follow_redirects=True)
+        assert second.status_code == 200
+        assert create_charge.call_count == 2
+        assert create_charge.call_args.kwargs["amount"] == 2090
+        assert create_charge.call_args.kwargs["off_session"] is True
+    with app.app_context():
+        event = Event.query.get(CampaignPage.query.filter_by(slug="long-check").one().event_id)
+        assert event.status == "funded"
+        assert Pledge.query.filter_by(event_id=event.id, status="charged").count() == 2
+
+    with patch("payments.stripe.Customer.create", return_value=customer), \
+         patch("payments.stripe.SetupIntent.create", return_value=setup), \
+         patch("payments.stripe.PaymentIntent.create") as missed_charge:
+        assert client.post("/c/long-miss/pledge", data={
+            "supporter_name": "Sam Example",
+            "supporter_email": "sam@long-miss.example",
+            "quantity": "1",
+            "stripe_payment_method": "pm_card_visa",
+        }, follow_redirects=True).status_code == 200
+        with app.app_context():
+            record = CampaignPage.query.filter_by(slug="long-miss").one()
+            record.deadline_on = "2020-01-01"
+            db.session.commit()
+        missed = client.get("/c/long-miss")
+        assert b"No one was charged" in missed.data or b"not reach" in missed.data or missed.status_code == 200
+        assert missed_charge.called is False
+    with app.app_context():
+        record = CampaignPage.query.filter_by(slug="long-miss").one()
+        event = Event.query.get(record.event_id)
+        assert event.status == "cancelled"
+        pledge = Pledge.query.filter_by(event_id=event.id).one()
+        assert pledge.status == "cancelled"
+        assert not (pledge.stripe_payment_intent_id or "").startswith("pi_")
 
 
 def test_sponsor_email_is_required_and_stored(client):

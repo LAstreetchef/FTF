@@ -228,6 +228,8 @@
                         <span style="width: {{ office.percent }}%"></span>
                         <i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i><i style="left:100%"></i>
                     </div>
+                    {% if office.bonus_line and not office.goal_met %}<p class="gt-bonus">{{ office.bonus_line }}</p>{% endif %}
+                    {% if office.goal_met and office.bonus_meals %}<p class="gt-bonus">{{ office.meals_total }} meals total</p>{% endif %}
                     {% if office.milestone %}<p>{{ office.milestone }}</p>{% endif %}
                     {% if office.countdown %}
                     <p class="gt-countdown{% if office.urgent %} is-urgent{% endif %}" data-deadline="{{ office.closes_at }}" {% if office.community %}data-unit="meals" data-stake="nobody is served"{% endif %} {% if office.urgent %}data-urgent="1" data-gap="{{ office.gap }}"{% endif %}>{{ office.countdown }}</p>
@@ -262,7 +264,8 @@
                 </form>
                 {% else %}
                 {% if office.community %}
-                <button class="gt-button gt-button-primary gt-cta" type="button" data-open-pledge>Buy meals — ${{ combo_price }}</button>
+                <button class="gt-button gt-button-primary gt-cta" type="button" data-open-pledge>Buy meals — ${{ office.meal_price }}</button>
+                <p class="gt-note">Only charged if we reach {{ office.needed }} meals{% if office.deadline_label %} by {{ office.deadline_label }}{% endif %}.</p>
                 {% else %}
                 <button class="gt-button gt-button-primary gt-cta" type="button" data-open-pledge>Get my combo — ${{ combo_price }}</button>
                 {% endif %}
@@ -329,7 +332,7 @@
     <dialog class="gt-sheet" id="pledge-sheet" {% if open_pledge %}open{% endif %}>
         <div class="gt-sheet-photo" aria-hidden="true">{{ frame('truck-exterior-04.jpg', '100vw') }}</div>
         <button class="gt-sheet-close" type="button" data-close-pledge>Close</button>
-        <form id="pledge-form" class="gt-form gt-sheet-scroll" method="post" action="{{ url_for('campaign_pledge', slug=page.slug) }}" data-fee-rate="{{ fee_rate }}" {% if office.community %}data-community="1"{% endif %}>
+        <form id="pledge-form" class="gt-form gt-sheet-scroll" method="post" action="{{ url_for('campaign_pledge', slug=page.slug) }}" data-fee-rate="{{ fee_rate }}" {% if office.community %}data-community="1" data-charge-note="{{ office.charge_note }}"{% endif %}>
             <p class="gt-kicker">{{ page.company_name }}</p>
             <h2>{% if office.community %}Buy meals{% else %}Get my combo{% endif %}</h2>
             <p class="gt-recap">{{ office.when }}{% if office.city %} · {{ office.city }}{% endif %}</p>
@@ -402,7 +405,7 @@
             <div id="card-element" class="gt-card"></div>
             <input type="hidden" name="stripe_payment_method" id="stripe-method">
             {% endif %}
-            <button class="gt-button gt-button-primary" id="pledge-submit" type="submit">Pledge</button>
+            <button class="gt-button gt-button-primary" id="pledge-submit" type="submit">{% if office.community %}Buy 1 meal · {{ office.charge_note }}{% else %}Pledge{% endif %}</button>
         </form>
     </dialog>
     {% endif %}
@@ -521,7 +524,8 @@
             if (submit) {
                 var pledgeForm = document.getElementById("pledge-form");
                 if (pledgeForm && pledgeForm.getAttribute("data-community") === "1") {
-                    submit.textContent = "Buy " + next + (next === 1 ? " meal" : " meals") + " · only charged if funded";
+                    var note = pledgeForm.getAttribute("data-charge-note") || "only charged if funded";
+                    submit.textContent = "Buy " + next + (next === 1 ? " meal" : " meals") + " · " + note;
                 } else {
                     submit.textContent = "Pledge " + money(all) + " · only charged if goal met";
                 }

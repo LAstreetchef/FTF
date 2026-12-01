@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Finish your meal payment — Green Truck</title>
+</head>
+<body>
+    <p id="msg">{{ message }}</p>
+    {% if secret and stripe_key %}
+    <script src="https://js.stripe.com/v3/"></script>
+    <script>
+        var stripe = Stripe({{ stripe_key|tojson }});
+        stripe.confirmCardPayment({{ secret|tojson }}).then(function (result) {
+            var msg = document.getElementById("msg");
+            if (result.error) {
+                msg.textContent = result.error.message;
+                return;
+            }
+            fetch(window.location.pathname, { method: "POST" }).then(function () {
+                msg.textContent = "Paid. Thank you.";
+            });
+        });
+    </script>
+    {% endif %}
+</body>
+</html>

@@ -927,6 +927,8 @@ class CampaignPage(db.Model):
     deadline_on = db.Column(db.String(10))
     match_line = db.Column(db.String(240))
     goal_amount = db.Column(db.Float)
+    meal_price = db.Column(db.Float)
+    bonus_meals = db.Column(db.Integer, default=0)
 
     views = db.relationship("CampaignView", backref="campaign", lazy=True)
     quote_requests = db.relationship("QuoteRequest", backref="campaign", lazy=True)

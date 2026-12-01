@@ -48,7 +48,7 @@ from models import (
     Pledge,
     QuoteRequest,
 )
-from payments import authorize_card
+from payments import authorize_card, charge_off_session, save_card
 from utils import (
     charge_stripe_payment,
     generate_ticket_code,
@@ -78,6 +78,8 @@ CSV_FIELDS = [
     "deadline",
     "match_line",
     "goal_amount",
+    "meal_price",
+    "bonus_meals",
 ]
 
 DEMO_CAMPAIGNS = [
@@ -377,7 +379,7 @@ def ensure_anon_check():
     db.session.commit()
 
 
-E2E_SLUGS = {"e2e-fund", "e2e-miss", "feed-la-check"}
+E2E_SLUGS = {"e2e-fund", "e2e-miss", "feed-la-check", "feed-long-check", "feed-long-miss"}
 E2E_FUND_GOAL = 36.0
 
 
@@ -445,6 +447,67 @@ def ensure_feed_la_demo():
             partner_name="Example Shelter",
             match_line="Every meal you buy, Example Shelter matches.",
             goal_amount=1750,
+        )
+        db.session.add(page)
+        db.session.flush()
+        _ensure_community_event(page)
+    extra = (
+        {
+            "slug": "feed-long-check",
+            "company_name": "Feed Long Check",
+            "neighborhood": "Los Angeles",
+            "note": "Example page for a saved-card charge. It is not a real drive.",
+            "goal_amount": 40,
+            "meal_price": 20,
+            "deadline_on": "2026-12-31",
+            "partner_name": "",
+            "match_line": "",
+            "bonus_meals": 0,
+        },
+        {
+            "slug": "feed-long-miss",
+            "company_name": "Feed Long Miss",
+            "neighborhood": "Los Angeles",
+            "note": "Example page for a missed meal goal. It is not a real drive.",
+            "goal_amount": 400,
+            "meal_price": 20,
+            "deadline_on": "2026-12-31",
+            "partner_name": "",
+            "match_line": "",
+            "bonus_meals": 0,
+        },
+        {
+            "slug": "skid-row-new-year",
+            "company_name": "Skid Row",
+            "neighborhood": "Skid Row, Los Angeles",
+            "note": "New Year's Day meals, handed out on Skid Row. Anyone can buy a meal.",
+            "goal_amount": 4000,
+            "meal_price": 20,
+            "deadline_on": "2026-12-25",
+            "serve_date": "2027-01-01",
+            "partner_name": "",
+            "match_line": "",
+            "bonus_meals": 25,
+        },
+    )
+    for item in extra:
+        if CampaignPage.query.filter_by(slug=item["slug"]).first():
+            continue
+        page = CampaignPage(
+            slug=item["slug"],
+            company_name=item["company_name"],
+            contact_name="Alex Example",
+            contact_email=f"alex@{item['slug']}.example",
+            personal_note=item["note"],
+            campaign_type="community",
+            neighborhood=item["neighborhood"],
+            partner_name=item.get("partner_name") or "",
+            match_line=item.get("match_line") or "",
+            goal_amount=item["goal_amount"],
+            meal_price=item["meal_price"],
+            deadline_on=item["deadline_on"],
+            serve_date=item.get("serve_date") or "",
+            bonus_meals=item.get("bonus_meals") or 0,
         )
         db.session.add(page)
         db.session.flush()
@@ -526,6 +589,16 @@ def upsert_campaign_row(row):
                 page.goal_amount = float(row.get("goal_amount"))
             except ValueError:
                 return None, f"Goal for {company} should be a number of dollars."
+        if "meal_price" in row and (row.get("meal_price") or "").strip():
+            try:
+                page.meal_price = float(row.get("meal_price"))
+            except ValueError:
+                return None, f"Meal price for {company} should be a number of dollars."
+        if "bonus_meals" in row and (row.get("bonus_meals") or "").strip():
+            try:
+                page.bonus_meals = int(row.get("bonus_meals"))
+            except ValueError:
+                return None, f"Bonus meals for {company} should be a whole number."
         db.session.flush()
         _ensure_community_event(page)
     return page, None
@@ -565,6 +638,8 @@ def ensure_campaign_columns():
         "deadline_on": "VARCHAR(10)",
         "match_line": "VARCHAR(240)",
         "goal_amount": "FLOAT",
+        "meal_price": "FLOAT",
+        "bonus_meals": "INTEGER DEFAULT 0",
     }
     changed = False
     for name, column_type in additions.items():
@@ -745,21 +820,30 @@ def _status_label(page):
     return "started"
 
 
-def campaign_closes_at(event, deadline_on=None):
+def _pacific_end(iso_day):
+    """23:59:59 America/Los_Angeles on that calendar day, as naive UTC."""
+    from zoneinfo import ZoneInfo
+    day = datetime.strptime(iso_day, "%Y-%m-%d")
+    local = day.replace(hour=23, minute=59, second=59, tzinfo=ZoneInfo("America/Los_Angeles"))
+    return local.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+
+
+def campaign_closes_at(event, deadline_on=None, limit_to_hold=True):
     """When this campaign must be captured or released.
 
-    Stripe card holds last about seven days. Close two hours before that
-    so a sleeping host still beats capture_before. A campaign deadline
-    can only make that window shorter.
+    Office campaigns use a card hold, so they close two hours before the
+    hold expires (about seven days). Community campaigns save the card and
+    can stay open until the named deadline, end of that day Pacific.
     """
     started = event.created_at or datetime.utcnow()
     configured = started + timedelta(days=campaign_days())
     if deadline_on:
         try:
-            day = datetime.strptime(deadline_on, "%Y-%m-%d").replace(hour=23, minute=59)
-            configured = min(configured, day)
+            configured = _pacific_end(deadline_on)
         except ValueError:
             pass
+    if not limit_to_hold:
+        return configured
     hold_limit = started + timedelta(days=7) - timedelta(hours=2)
     return min(configured, hold_limit)
 
@@ -827,7 +911,12 @@ def sweep_campaign_deadlines(only_page=None):
         if event.is_goal_met():
             _capture_pending(page, event)
             continue
-        if now >= campaign_closes_at(event, page.deadline_on if _is_community(page) else None):
+        community = _is_community(page)
+        if now >= campaign_closes_at(
+            event,
+            page.deadline_on if community else None,
+            limit_to_hold=not community,
+        ):
             _cancel_for_deadline(page, event)
             closed += 1
     return closed
@@ -994,9 +1083,34 @@ def _urgent_label(closes_at, gap, unit="combos", stake="nobody eats"):
     return f"Ends in {total_minutes // 60:02d}:{total_minutes % 60:02d}. {gap} {unit} to go or {stake}."
 
 
+def _meal_price(page):
+    if _is_community(page) and page.meal_price:
+        return float(page.meal_price)
+    return float(combo_price())
+
+
+def _meal_unit_cents(page):
+    return int(round(_meal_price(page) * 100))
+
+
+def _meal_charge(page, quantity):
+    subtotal = _meal_unit_cents(page) * int(quantity)
+    fee = int(round(subtotal * campaign_fee_rate()))
+    return subtotal, fee, subtotal + fee
+
+
+def _deadline_label(page):
+    if not page.deadline_on:
+        return ""
+    try:
+        return datetime.strptime(page.deadline_on, "%Y-%m-%d").strftime("%b %-d")
+    except ValueError:
+        return page.deadline_on
+
+
 def office_snapshot(page):
     event = page.event
-    price = combo_price()
+    price = _meal_price(page) if _is_community(page) else combo_price()
     raised = float(event.current_pledges or 0) if event else 0.0
     meals = int(round(raised / price)) if price else 0
     goal_amount = float(event.pledge_goal) if event and event.pledge_goal else float(minimum_amount())
@@ -1040,7 +1154,11 @@ def office_snapshot(page):
     urgent = False
     countdown = ""
     if event and event.created_at and event.status == "pending" and not event.is_goal_met():
-        closes = campaign_closes_at(event, page.deadline_on if community else None)
+        closes = campaign_closes_at(
+            event,
+            page.deadline_on if community else None,
+            limit_to_hold=not community,
+        )
         urgent = (closes - datetime.utcnow()).total_seconds() <= 48 * 3600
         if community:
             countdown = _urgent_label(closes, gap, "meals", "nobody is served") if urgent else _countdown_label(closes)
@@ -1070,6 +1188,19 @@ def office_snapshot(page):
         "match_line": (page.match_line or "").strip(),
         "disclosure": _disclosure(page) if community else "",
         "unit": "meals" if community else "combos",
+        "meal_price": price if community else combo_price(),
+        "bonus_meals": int(page.bonus_meals or 0) if community else 0,
+        "bonus_line": (
+            f"If we reach our goal, Green Truck will donate an additional {int(page.bonus_meals)} meals."
+            if community and page.bonus_meals else ""
+        ),
+        "meals_total": meals + int(page.bonus_meals or 0) if community and event and event.is_goal_met() else meals,
+        "deadline_label": _deadline_label(page) if community else "",
+        "charge_note": (
+            f"only charged if we reach {needed} meals by {_deadline_label(page)}"
+            if community and _deadline_label(page) else
+            ("only charged if funded" if community else "only charged if goal met")
+        ),
         "dates": [(item, format_date(item)) for item in _office_dates(page)],
         "status": _status_label(page),
         "share_url": share["url"],
@@ -1212,11 +1343,92 @@ def _send_ticket(page, event, pledge, total):
     return sent
 
 
+def _pay_code(pledge):
+    meta = _pledge_meta(pledge)
+    return (meta.get("referral_code") or "")[:32]
+
+
+def _send_pay_link(page, pledge):
+    code = _pay_code(pledge)
+    if not code:
+        return
+    url = url_for("campaign_meal_pay", slug=page.slug, code=code, _external=True)
+    count = _meal_count(pledge)
+    word = "meal" if count == 1 else "meals"
+    subject = f"Finish paying for your {word}"
+    body = (
+        f"Your bank needs one more step before we can charge the card for {count} {word}.\n\n"
+        f"Pay here: {url}\n\n"
+        f"{_disclosure(page)}\n"
+    )
+    sent = False
+    if pledge.email and not app.config.get("MAIL_SUPPRESS_SEND"):
+        sent = bool(send_email(pledge.email, subject, body))
+    else:
+        logging.info("Pay link logged, not sent, for pledge %s", pledge.id)
+    _log_campaign_email(pledge.email, subject, body, sent)
+
+
+def _charge_community_pledge(page, event, pledge):
+    """Create the charge only after the meal goal is met. Saved cards have no hold."""
+    if pledge.stripe_token == "simulated" or (pledge.stripe_payment_intent_id or "").startswith("sim_"):
+        pledge.status = "charged"
+        pledge.charged_at = datetime.utcnow()
+        logging.info("Simulated community charge for pledge %s", pledge.id)
+        _send_ticket(page, event, pledge, (pledge.amount or 0) + (pledge.processing_fee or 0))
+        return
+    meta = _pledge_meta(pledge)
+    customer_id = meta.get("stripe_customer") or ""
+    payment_method = pledge.stripe_token or ""
+    count = _meal_count(pledge)
+    _, _, total_cents = _meal_charge(page, count)
+    description = f"Green Truck meals x{count} - {page.company_name}"
+    metadata = {
+        "campaign_slug": page.slug,
+        "event_id": event.id,
+        "quantity": count,
+        "subtotal": f"{pledge.amount or 0:.2f}",
+        "fee": f"{pledge.processing_fee or 0:.2f}",
+        "fee_rate": f"{campaign_fee_rate():.3f}",
+    }
+    try:
+        import stripe
+        existing = pledge.stripe_payment_intent_id or ""
+        if existing.startswith("pi_"):
+            intent = stripe.PaymentIntent.retrieve(existing)
+        else:
+            intent = charge_off_session(
+                customer_id,
+                payment_method,
+                total_cents,
+                description,
+                metadata=metadata,
+                receipt_email=pledge.email,
+            )
+            pledge.stripe_payment_intent_id = intent.id
+    except Exception:
+        logging.exception("Off-session charge failed for pledge %s", pledge.id)
+        _send_pay_link(page, pledge)
+        return
+    logging.info("Community charge %s status %s", intent.id, intent.status)
+    if intent.status == "succeeded":
+        pledge.status = "charged"
+        pledge.charged_at = datetime.utcnow()
+        total = (intent.amount or total_cents) / 100.0
+        _send_ticket(page, event, pledge, total)
+        return
+    if intent.status in {"requires_action", "requires_payment_method", "requires_confirmation"}:
+        _send_pay_link(page, pledge)
+
+
 def _capture_pending(page, event):
     """Capture authorized pledges once the office has reached the goal."""
     pending = Pledge.query.filter_by(event_id=event.id, status="pending").all()
     for pledge in pending:
         intent_id = pledge.stripe_payment_intent_id or ""
+        if _is_community(page):
+            _charge_community_pledge(page, event, pledge)
+            continue
         if intent_id.startswith("sim_") or pledge.stripe_token == "simulated":
             pledge.status = "charged"
             pledge.charged_at = datetime.utcnow()
@@ -1308,7 +1520,7 @@ def _render_campaign(page, form=None, errors=None, open_sheet=None):
         minimum_label=minimum_label(),
         combo_label=combo_label(),
         combo_price=combo_price(),
-        unit_cents=combo_unit_cents(),
+        unit_cents=_meal_unit_cents(page) if _is_community(page) else combo_unit_cents(),
         fee_rate=campaign_fee_rate(),
         weekdays=WEEKDAYS,
         office=office,
@@ -1528,13 +1740,20 @@ def campaign_pledge(slug):
     if errors:
         return _render_campaign(page, form=form, errors=errors, open_sheet=True), 400
 
-    subtotal_cents, fee_cents, total_cents = combo_charge(quantity)
+    if _is_community(page):
+        subtotal_cents, fee_cents, total_cents = _meal_charge(page, quantity)
+    else:
+        subtotal_cents, fee_cents, total_cents = combo_charge(quantity)
     amount = subtotal_cents / 100.0
     processing_fee = fee_cents / 100.0
     payment_method = (request.form.get("stripe_payment_method") or "").strip()
     intent_id = None
     token = "simulated"
-    description = f"Green Truck Office Combo x{quantity} - {page.company_name}"
+    description = (
+        f"Green Truck meals x{quantity} - {page.company_name}"
+        if _is_community(page)
+        else f"Green Truck Office Combo x{quantity} - {page.company_name}"
+    )
     metadata = {
         "product_id": combo_product_id(),
         "price_id": combo_price_id(),
@@ -1545,7 +1764,27 @@ def campaign_pledge(slug):
         "fee": f"{processing_fee:.2f}",
         "fee_rate": f"{campaign_fee_rate():.3f}",
     }
-    if app.config.get("PAYMENTS_MODE") == "stripe":
+    saved_customer = ""
+    setup_id = ""
+    if _is_community(page) and app.config.get("PAYMENTS_MODE") == "stripe":
+        if not payment_method:
+            return _render_campaign(page, form=form, errors=["Add a card."], open_sheet=True), 400
+        try:
+            saved_customer, setup_id, setup_status = save_card(
+                email,
+                form["supporter_name"],
+                payment_method,
+                request.url_root,
+                metadata=metadata,
+            )
+        except Exception:
+            logging.exception("Could not save card for %s", page.slug)
+            return _render_campaign(page, form=form, errors=["The card could not be saved."], open_sheet=True), 400
+        logging.info("Campaign %s saved card %s status %s", page.slug, setup_id, setup_status)
+        if setup_status != "succeeded":
+            return _render_campaign(page, form=form, errors=["Your bank needs a card that can be charged later. Try another card."], open_sheet=True), 400
+        token = payment_method
+    elif app.config.get("PAYMENTS_MODE") == "stripe":
         if not payment_method:
             return _render_campaign(page, form=form, errors=["Add a card."], open_sheet=True), 400
         try:
@@ -1593,10 +1832,12 @@ def campaign_pledge(slug):
         ticket_code=generate_ticket_code() if is_gift else None,
     )
     pledge.set_selected_menu_items([{
-        "name": form["entree"] or "Combo",
+        "name": form["entree"] or ("Meal" if _is_community(page) else "Combo"),
         "description": combo_description(),
-        "price": combo_price(),
+        "price": _meal_price(page) if _is_community(page) else combo_price(),
         "quantity": quantity,
+        "stripe_customer": saved_customer,
+        "setup_intent": setup_id,
         "supporter": form["supporter_name"][:120],
         "entree": form["entree"],
         "team": team,
@@ -1660,8 +1901,18 @@ def campaign_test_payments(slug):
                 stripe_status = stripe.PaymentIntent.retrieve(intent_id).status
             except Exception as exc:
                 stripe_status = f"error:{exc.__class__.__name__}"
+        meta = _pledge_meta(pledge)
+        setup_id = meta.get("setup_intent") or ""
+        setup_status = None
+        if setup_id and stripe.api_key:
+            try:
+                setup_status = stripe.SetupIntent.retrieve(setup_id).status
+            except Exception as exc:
+                setup_status = f"error:{exc.__class__.__name__}"
         rows.append({
             "id": intent_id,
+            "setup_intent": setup_id,
+            "setup_status": setup_status,
             "pledge_status": pledge.status,
             "stripe_status": stripe_status,
             "amount": pledge.amount,
@@ -1688,6 +1939,59 @@ def campaign_test_release(slug):
     db.session.commit()
     logging.info("Released test holds for %s", slug)
     return campaign_test_payments(slug)
+
+
+@app.route("/c/<slug>/test-miss", methods=["POST"])
+def campaign_test_miss(slug):
+    """Move a fictional long drive past its deadline and release nothing charged."""
+    if slug != "feed-long-miss":
+        abort(404)
+    page = _e2e_page(slug)
+    if not page or not page.event:
+        abort(404)
+    page.deadline_on = (datetime.utcnow() - timedelta(days=2)).strftime("%Y-%m-%d")
+    db.session.commit()
+    sweep_campaign_deadlines(page)
+    return campaign_test_payments(slug)
+
+
+@app.route("/c/<slug>/pay/<code>")
+def campaign_meal_pay(slug, code):
+    """Finish a community charge when the bank asks for another step."""
+    page = CampaignPage.query.filter_by(slug=slug).first()
+    if not page or not _is_community(page):
+        abort(404)
+    pledge = _find_by_code(page.event_id, code)
+    if not pledge:
+        abort(404)
+    import stripe
+    intent_id = pledge.stripe_payment_intent_id or ""
+    if not intent_id.startswith("pi_"):
+        abort(404)
+    intent = stripe.PaymentIntent.retrieve(intent_id)
+    if intent.status == "succeeded":
+        return render_template("campaigns/pay.html", message="This meal payment is already complete.", secret="", stripe_key="")
+    return render_template(
+        "campaigns/pay.html",
+        message="Your bank needs one more step.",
+        secret=intent.client_secret,
+        stripe_key=app.config.get("STRIPE_PUBLISHABLE_KEY") or "",
+    )
+
+
+@app.route("/c/<slug>/pay/<code>", methods=["POST"])
+def campaign_meal_pay_done(slug, code):
+    page = CampaignPage.query.filter_by(slug=slug).first()
+    pledge = _find_by_code(page.event_id, code) if page else None
+    if not pledge:
+        abort(404)
+    import stripe
+    intent = stripe.PaymentIntent.retrieve(pledge.stripe_payment_intent_id)
+    if intent.status == "succeeded" and pledge.status != "charged":
+        pledge.status = "charged"
+        pledge.charged_at = datetime.utcnow()
+        db.session.commit()
+    return {"status": intent.status}
 
 
 @app.route("/campaigns/sweep", methods=["GET", "POST"])

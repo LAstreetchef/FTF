@@ -426,6 +426,7 @@
 .gt-event-side .gt-meter { background: #e4dfd8; }
 .gt-event-side .gt-meter span { background: #146c36; }
 .gt-event-side .gt-meter i { background: #161616; }
+.gt-bonus { font-weight: 650; margin: .55rem 0 0; }
 .gt-menu-card {
     position: relative;
     display: block;
