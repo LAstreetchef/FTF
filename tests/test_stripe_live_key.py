@@ -67,6 +67,12 @@ def test_live_mode_does_not_use_the_test_combo_price(monkeypatch):
     assert combo_price_id() == ""
 
 
+def test_missing_customer_is_not_a_permission_failure():
+    from app import _permission_denied
+    assert _permission_denied(Exception("No such customer: 'cus_doesnotexist'")) is False
+    assert _permission_denied(Exception("The provided key does not have the required permissions")) is True
+
+
 def test_price_read_failure_falls_back(monkeypatch):
     monkeypatch.setenv("STRIPE_TEST_MODE", "false")
     monkeypatch.setenv("STRIPE_COMBO_PRICE_ID", "price_live_example")

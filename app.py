@@ -224,7 +224,8 @@ def _permission_denied(exc):
     text = str(exc).lower()
     return (
         code in {"more_permissions_required", "secret_key_required"}
-        or "permission" in text
+        or "required permissions" in text
+        or "does not have the required permissions" in text
         or type(exc).__name__ == "PermissionError"
     )
 
@@ -236,7 +237,7 @@ def _probe_stripe_permissions():
         ("PaymentIntents read", lambda: stripe.PaymentIntent.list(limit=1)),
         ("SetupIntents read", lambda: stripe.SetupIntent.list(limit=1)),
         ("Prices read", lambda: stripe.Price.list(limit=1)),
-        ("PaymentMethods read", lambda: stripe.PaymentMethod.list(limit=1, customer="cus_permission_check")),
+        ("PaymentMethods read", lambda: stripe.PaymentMethod.list(limit=1, customer="cus_doesnotexist")),
     )
     for name, call in probes:
         try:
