@@ -297,3 +297,43 @@ def test_webhook_marks_a_processing_charge_paid(client, monkeypatch):
 def test_admin_campaign_forms_need_the_csrf_token(client):
     client.post("/admin/login", data={"username": "admin@example.com", "password": "admin-password-123"})
     assert client.post("/admin/campaigns/import", data={}).status_code == 400
+
+
+def test_about_section_explains_the_drive(client):
+    import campaigns
+    with app.test_request_context():
+        page, _ = campaigns.upsert_campaign_row({
+            "company": "Skid Row",
+            "slug": "about-check",
+            "campaign_type": "community",
+            "neighborhood": "Skid Row, Los Angeles",
+            "goal_amount": "4000",
+            "meal_price": "20",
+            "bonus_meals": "25",
+            "deadline": "2026-12-25",
+            "serve_date": "2027-01-01",
+        })
+        db.session.commit()
+        page_id = page.id
+    body = client.get("/c/about-check").data.decode()
+    assert "About this drive" in body
+    assert "Hot meals on January 1." in body
+    assert "200 meals at $20 each, plus 25 from Green Truck if funded" in body
+    assert "Dec 25, 11:59 pm Pacific" in body
+    assert "$20 a meal + 4.5% service fee = $20.90" in body
+    assert "saved, not charged" in body
+    assert "nobody is charged and saved cards are removed" in body
+    assert "not tax-deductible" in body
+
+    client.post("/admin/login", data={"username": "admin@example.com", "password": "admin-password-123"})
+    with client.session_transaction() as sess:
+        sess["campaign_csrf"] = "tok"
+    saved = client.post(f"/admin/campaigns/{page_id}/story", data={
+        "csrf_token": "tok",
+        "story_title": "New Year's Day on Skid Row.",
+        "story": "First paragraph.\n\nSecond paragraph.",
+    })
+    assert saved.status_code == 302
+    body = client.get("/c/about-check").data.decode()
+    assert "New Year&#39;s Day on Skid Row." in body
+    assert "<p>First paragraph.</p><p>Second paragraph.</p>" in body

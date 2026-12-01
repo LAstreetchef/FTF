@@ -84,13 +84,37 @@
             </div>
         </section>
 
+        {% if office.about %}
+        <section class="gt-chapter" id="about">
+            <div class="gt-chapter-bg">
+                {{ frame('truck-exterior-04.jpg', '100vw') }}
+            </div>
+            <div class="gt-overlay gt-overlay-about">
+                <p class="gt-kicker">About this drive</p>
+                <h2>{{ office.about.title }}</h2>
+                {% for para in office.about.paragraphs %}<p>{{ para }}</p>{% endfor %}
+                <dl class="gt-facts">
+                    {% for label, value in office.about.facts %}
+                    <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+                    {% endfor %}
+                </dl>
+                <p class="gt-kicker">How it works</p>
+                <ol class="gt-steps">
+                    {% for step in office.about.steps %}<li>{{ step }}</li>{% endfor %}
+                </ol>
+                <p class="gt-note">{{ office.disclosure }}</p>
+                {% if not office.payments_locked %}<button class="gt-button gt-button-primary" type="button" data-open-office>Buy meals</button>{% endif %}
+            </div>
+        </section>
+        {% endif %}
+
         <section class="gt-chapter" id="menu">
             <div class="gt-chapter-bg">
                 {{ frame('food-burger-mother-trucker-01.jpg', '100vw') }}
             </div>
             <div class="gt-overlay gt-overlay-menu">
                 <p class="gt-kicker">{{ page.company_name }} · classic menu</p>
-                <h2>The menu.</h2>
+                <h2>{% if office.community %}What we cook.{% else %}The menu.{% endif %}</h2>
                 {% if not office.community %}<p class="gt-price">{{ combo_label }}</p>{% endif %}
                 <button class="gt-button" type="button" data-open-menu>See the menu</button>
                 <ul class="gt-menu">
@@ -203,6 +227,20 @@
                     <p>{{ office.host_line }}</p>
                     <p>{{ office.when }}{% if office.city and not office.community %} · {{ office.city }}{% endif %}{% if office.partner_name %} · {{ office.partner_name }}{% endif %}</p>
                     {% if office.match_line %}<p>{{ office.match_line }}</p>{% endif %}
+                    {% if office.about %}
+                    {% for para in office.about.paragraphs %}<p>{{ para }}</p>{% endfor %}
+                    <details class="gt-how">
+                        <summary>How it works</summary>
+                        <dl class="gt-facts">
+                            {% for label, value in office.about.facts %}
+                            <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+                            {% endfor %}
+                        </dl>
+                        <ol class="gt-steps">
+                            {% for step in office.about.steps %}<li>{{ step }}</li>{% endfor %}
+                        </ol>
+                    </details>
+                    {% endif %}
                     {% if office.disclosure %}<p>{{ office.disclosure }}</p>{% endif %}
                     {% if office.host %}
                     {% if just_started %}<p class="gt-kicker">You're the host</p>{% endif %}

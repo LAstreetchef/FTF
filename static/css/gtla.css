@@ -607,3 +607,17 @@ footer.gt-public-footer .gt-muted { color: var(--gt-muted); }
 }
 .gt-home .gt-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.25rem; }
 .gt-home .gt-actions .btn { border-radius: 999px; }
+
+.gt-overlay-about { width: min(36rem, calc(100% - 2.4rem)); max-height: 82vh; overflow-y: auto; }
+.gt-overlay-about p { margin: .4rem 0; }
+.gt-facts { display: grid; gap: .35rem; margin: .8rem 0; }
+.gt-facts div { display: grid; grid-template-columns: 7.5rem 1fr; gap: .6rem; }
+.gt-facts dt { font-weight: 600; opacity: .8; }
+.gt-facts dd { margin: 0; }
+@media (max-width: 520px) {
+    .gt-facts div { grid-template-columns: 1fr; gap: 0; }
+    .gt-overlay-about { max-height: 78vh; }
+}
+.gt-how { margin: .6rem 0; }
+.gt-how summary { cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
+.gt-how[open] summary { margin-bottom: .4rem; }

@@ -84,6 +84,8 @@ CSV_FIELDS = [
     "goal_amount",
     "meal_price",
     "bonus_meals",
+    "story_title",
+    "story",
 ]
 
 DEMO_CAMPAIGNS = [
@@ -685,6 +687,10 @@ def upsert_campaign_row(row):
                 page.meal_price = float(row.get("meal_price"))
             except ValueError:
                 return None, f"Meal price for {company} should be a number of dollars."
+        if "story_title" in row:
+            page.story_title = (row.get("story_title") or "").strip()[:160]
+        if "story" in row:
+            page.story = (row.get("story") or "").strip()[:6000]
         if "bonus_meals" in row and (row.get("bonus_meals") or "").strip():
             try:
                 page.bonus_meals = int(row.get("bonus_meals"))
@@ -731,6 +737,8 @@ def ensure_campaign_columns():
         "goal_amount": "FLOAT",
         "meal_price": "FLOAT",
         "bonus_meals": "INTEGER DEFAULT 0",
+        "story_title": "VARCHAR(160)",
+        "story": "TEXT",
     }
     changed = False
     for name, column_type in additions.items():
@@ -1232,6 +1240,67 @@ def _deadline_label(page):
         return page.deadline_on
 
 
+def _story_paragraphs(text):
+    return [" ".join(part.split()) for part in re.split(r"\n\s*\n", text or "") if part.strip()]
+
+
+def _money(value):
+    value = float(value)
+    return f"${int(value):,}" if value == int(value) else f"${value:,.2f}"
+
+
+def _community_about(page, needed):
+    """What the drive is, when and where, and exactly how the money works."""
+    place = (page.neighborhood or "Los Angeles").strip()
+    price = _meal_price(page)
+    rate = campaign_fee_rate()
+    rate_label = f"{rate * 100:.1f}".rstrip("0").rstrip(".")
+    per_meal = (_meal_unit_cents(page) + int(round(_meal_unit_cents(page) * rate))) / 100.0
+    bonus = int(page.bonus_meals or 0)
+    deadline = _deadline_label(page)
+    served = page.serve_date and _community_when(page) != "Date set once funded"
+    when = _community_when(page)
+    title = (page.story_title or "").strip()
+    if not title:
+        if served:
+            title = f"Hot meals on {datetime.strptime(page.serve_date, '%Y-%m-%d').strftime('%B %-d')}."
+        else:
+            title = "Hot meals, cooked on the truck."
+    paragraphs = _story_paragraphs(page.story)
+    if not paragraphs:
+        on = f", on {when}" if served else ""
+        paragraphs = [
+            f"Green Truck is cooking {needed} meals and handing them out in {place}{on}. "
+            "Anyone can buy a meal for someone who needs one."
+        ]
+        if bonus:
+            paragraphs.append(
+                f"If the drive reaches its goal, Green Truck adds {bonus} more meals on us, "
+                f"for {needed + bonus} in all."
+            )
+    meals_fact = f"{needed} meals at {_money(price)} each"
+    if bonus:
+        meals_fact += f", plus {bonus} from Green Truck if funded"
+    facts = [("Meals", meals_fact)]
+    facts.append(("Served", f"{when} · {place}" if served else f"{place} · date set once funded"))
+    if deadline:
+        facts.append(("Goal deadline", f"{deadline}, 11:59 pm Pacific"))
+    facts.append(("Cost", f"{_money(price)} a meal + {rate_label}% service fee = ${per_meal:.2f}"))
+    by = f" by {deadline}" if deadline else ""
+    serve_step = (
+        f"Green Truck cooks the meals and hands them out in {place}, on {when}."
+        if served else f"Green Truck cooks the meals and hands them out in {place} on a date posted here."
+    )
+    steps = [
+        "Pick how many meals to buy.",
+        "Enter your card. It is saved, not charged.",
+        f"If we reach {needed} meals{by}, every saved card is charged once. "
+        "If we don't, nobody is charged and saved cards are removed.",
+        serve_step,
+    ]
+    return {"title": title, "paragraphs": paragraphs, "facts": facts, "steps": steps}
+
+
 def office_snapshot(page):
     event = page.event
     price = _meal_price(page) if _is_community(page) else combo_price()
@@ -1349,6 +1418,7 @@ def office_snapshot(page):
         "days": campaign_days(),
         "anonymous": bool(page.sponsor_anonymous),
         "ticket_host": "Your office's host" if page.sponsor_anonymous else _public_host(page),
+        "about": _community_about(page, needed) if community else None,
         "payments_locked": _payments_locked(page),
         "max_quantity": _max_meals() if community else 200,
     }
@@ -2588,6 +2658,23 @@ def admin_campaign_dates(campaign_id):
     page.set_available_dates(chosen)
     db.session.commit()
     flash("Available dates saved." if chosen else "Cleared the date list. The weekday defaults apply.", "success")
+    return redirect(url_for("admin_campaign_detail", campaign_id=page.id))
+
+
+@app.route("/admin/campaigns/<int:campaign_id>/story", methods=["POST"])
+def admin_campaign_story(campaign_id):
+    blocked = _require_admin()
+    if blocked:
+        return blocked
+    _check_csrf()
+    page = CampaignPage.query.get_or_404(campaign_id)
+    page.story_title = (request.form.get("story_title") or "").strip()[:160]
+    page.story = (request.form.get("story") or "").strip()[:6000]
+    note = (request.form.get("personal_note") or "").strip()
+    if note:
+        page.personal_note = note[:2000]
+    db.session.commit()
+    flash("Page copy saved.", "success")
     return redirect(url_for("admin_campaign_detail", campaign_id=page.id))
 
 

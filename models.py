@@ -929,6 +929,8 @@ class CampaignPage(db.Model):
     goal_amount = db.Column(db.Float)
     meal_price = db.Column(db.Float)
     bonus_meals = db.Column(db.Integer, default=0)
+    story_title = db.Column(db.String(160))
+    story = db.Column(db.Text)  # Paragraphs split on blank lines
 
     views = db.relationship("CampaignView", backref="campaign", lazy=True)
     quote_requests = db.relationship("QuoteRequest", backref="campaign", lazy=True)

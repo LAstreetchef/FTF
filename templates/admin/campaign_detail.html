@@ -20,6 +20,21 @@
     <p>${{ "{:,.0f}".format(office.raised) }} raised · {{ office.meals }} / {{ office.needed }} combos{% if office.free_meal %} · Your meal is on us{% endif %}</p>
     {% if office.booked_label %}<p>Booked {{ office.booked_label }}</p>{% endif %}
 
+    {% if page.campaign_type == "community" %}
+    <h2 class="h4 mt-5">Page copy</h2>
+    <p class="small text-secondary">Shown in "About this drive". Leave blank and the page writes it from the goal, date, and place. Separate paragraphs with a blank line.</p>
+    <form method="post" action="{{ url_for('admin_campaign_story', campaign_id=page.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ campaign_csrf() }}">
+        <label class="form-label" for="personal_note">Hero note</label>
+        <textarea class="form-control mb-2" id="personal_note" name="personal_note" rows="2">{{ page.personal_note or "" }}</textarea>
+        <label class="form-label" for="story_title">Headline</label>
+        <input class="form-control mb-2" id="story_title" name="story_title" maxlength="160" value="{{ page.story_title or "" }}">
+        <label class="form-label" for="story">Story</label>
+        <textarea class="form-control mb-2" id="story" name="story" rows="8">{{ page.story or "" }}</textarea>
+        <button class="btn btn-dark" type="submit">Save copy</button>
+    </form>
+    {% endif %}
+
     <h2 class="h4 mt-5">Available dates</h2>
     <p class="small text-secondary">One ISO date per line. Leave this blank to use every {{ office.weekday_label or "weekday" }} from December 1 through 19, 2026.</p>
     <form method="post" action="{{ url_for('admin_campaign_dates', campaign_id=page.id) }}">
