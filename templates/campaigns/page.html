@@ -9,8 +9,9 @@
     <meta property="og:url" content="{{ url_for('campaign_page', slug=page.slug, _external=True) }}">
     <meta property="og:title" content="Green Truck X {{ page.company_name }}">
     <meta property="og:description" content="{{ office.host_line }} {{ office.percent_label }}. {{ office.meals }} of {{ office.needed }} {{ office.unit }}.{% if not office.community %} {{ combo_label }}.{% endif %}">
-    <meta property="og:image" content="{{ url_for('campaign_card', slug=page.slug, _external=True) }}">
+    <meta property="og:image" content="{{ url_for('campaign_card', slug=page.slug, _external=True) }}?v={{ office.meals }}">
     <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="{{ url_for('campaign_card', slug=page.slug, _external=True) }}?v={{ office.meals }}">
     <meta name="robots" content="noindex">
     <meta name="theme-color" content="#111111">
     <link rel="icon" href="{{ url_for('static', filename='images/gtla-mark.svg') }}">

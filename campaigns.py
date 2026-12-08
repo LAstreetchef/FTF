@@ -1916,7 +1916,10 @@ def campaign_card(slug):
     out = io.BytesIO()
     card.save(out, format="PNG")
     out.seek(0)
-    return app.response_class(out.getvalue(), mimetype="image/png")
+    response = app.response_class(out.getvalue(), mimetype="image/png")
+    response.headers["Cache-Control"] = "public, max-age=60"
+    response.headers["ETag"] = f'"{office["meals"]}"'
+    return response
 
 
 def _send_sponsor_started(page):
